@@ -176,6 +176,53 @@ def test_redirect_loop_fails_at_hop_limit(server: FixtureServer) -> None:
     assert len(server.requests) == MAX_HOPS + 1
 
 
+@pytest.mark.parametrize("redirects", [MAX_HOPS, MAX_HOPS + 1])
+def test_redirect_chain_is_followed_up_to_exactly_the_hop_limit(server: FixtureServer, redirects: int) -> None:
+    for step in range(redirects):
+        server.reply(f"/h{step}", Reply(302, b"", {"Location": f"/h{step + 1}"}))
+    server.reply(f"/h{redirects}", Reply(body="done"))
+    requester = Requester(direct=True)
+    if redirects <= MAX_HOPS:
+        assert requester.get(f"{server.url}/h0", {}) == b"done"
+    else:
+        with pytest.raises(MetricsError, match="too many redirects"):
+            requester.get(f"{server.url}/h0", {})
+    assert [path for path, _ in server.requests] == [f"/h{step}" for step in range(min(redirects, MAX_HOPS) + 1)]
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_redirect_without_location_is_an_http_status_error(server: FixtureServer, status: int) -> None:
+    server.reply("/r", Reply(status, b""))
+    with pytest.raises(HttpStatusError) as caught:
+        Requester(direct=True).get(f"{server.url}/r", {}, token="secret")
+    assert caught.value.code == status
+    assert [path for path, _ in server.requests] == ["/r"]
+
+
+def test_redirect_with_empty_location_is_an_http_status_error(server: FixtureServer) -> None:
+    server.reply("/r", Reply(302, b"", {"Location": ""}))
+    with pytest.raises(HttpStatusError) as caught:
+        Requester(direct=True).get(f"{server.url}/r", {})
+    assert caught.value.code == 302
+
+
+def test_non_redirect_3xx_with_location_is_not_followed(server: FixtureServer) -> None:
+    server.reply("/r", Reply(300, b"", {"Location": "/elsewhere"}))
+    with pytest.raises(HttpStatusError) as caught:
+        Requester(direct=True).get(f"{server.url}/r", {})
+    assert caught.value.code == 300
+    assert [path for path, _ in server.requests] == ["/r"]
+
+
+@pytest.mark.parametrize("location", ["http://[::1/x", "http://127.0.0.1:notaport/x", "http://127.0.0.1:99999/x"])
+def test_malformed_redirect_location_raises_metrics_error(server: FixtureServer, location: str) -> None:
+    """Depends on the sources.py fix that turns a URL-parse ValueError into MetricsError."""
+    server.reply("/r", Reply(302, b"", {"Location": location}))
+    with pytest.raises(MetricsError):
+        Requester(direct=True).get(f"{server.url}/r", {}, token="secret")
+    assert [path for path, _ in server.requests] == ["/r"]
+
+
 def test_error_status_is_reported_with_its_code(server: FixtureServer) -> None:
     server.reply("/e", Reply(429, b"slow down"))
     with pytest.raises(HttpStatusError) as caught:
@@ -221,6 +268,19 @@ def test_default_opener_is_captured_by_a_proxy(server: FixtureServer, proxy: Fix
     with contextlib.suppress(MetricsError):
         Requester(direct=False).get(f"{server.url}/ok", {})
     assert proxy.requests, "proxy fixture saw nothing: the control cannot prove the override is direct"
+
+
+def test_token_is_sent_to_the_repository_api_only_never_to_dependents_or_pypi_stats(harness: Harness) -> None:
+    harness.script_ok()
+    assert harness.run(f"--package={PACKAGE}") == 0
+    seen = {
+        "repos": [h for path, h in harness.server.requests if path.startswith("/repos/")],
+        "dependents": [h for path, h in harness.server.requests if path.startswith(DEPENDENTS_PATH)],
+        "pypistats": [h for path, h in harness.server.requests if path.startswith("/api/packages/")],
+    }
+    assert all(seen.values()), f"every upstream must be requested, saw {seen}"
+    assert {h.get("authorization") for h in seen["repos"]} == {"Bearer t0ken"}
+    assert [h for h in seen["dependents"] + seen["pypistats"] if "authorization" in h] == []
 
 
 def test_override_requests_ignore_proxy_settings(harness: Harness, proxy: FixtureServer) -> None:

@@ -47,7 +47,7 @@ def sample_state(frequency: Frequency = Frequency.WEEK, n: int = 6, *, downloads
 def test_render_is_deterministic_and_matches_golden() -> None:
     text = render_svg(sample_state(), Presentation())
     assert text == render_svg(sample_state(), Presentation())
-    assert text == GOLDEN.read_text()
+    assert text == GOLDEN.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("frequency", list(Frequency))

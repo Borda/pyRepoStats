@@ -1,0 +1,159 @@
+"""Output file writes, step outputs and the step summary: atomic replace, cleanup on failure, delimiter form."""
+
+import re
+from pathlib import Path
+
+import pytest
+from conftest import POSIX_ONLY
+
+from repo_stats.metrics.common import MetricsError
+from repo_stats.metrics.output import resolve_output, set_outputs, workspace_root, write_atomic, write_summary
+
+_ENTRY = re.compile(
+    r"(?P<name>[^<\n]+)<<(?P<delimiter>ghadelimiter_[0-9a-f]{32})\n(?P<value>.*?)\n(?P=delimiter)\n", re.S
+)
+
+
+def entries(text: str) -> list[tuple[str, str, str]]:
+    """Parse the delimiter form into ``(name, delimiter, value)`` triples, requiring that nothing else is present."""
+    found = [(m["name"], m["delimiter"], m["value"]) for m in _ENTRY.finditer(text)]
+    assert "".join(f"{n}<<{d}\n{v}\n{d}\n" for n, d, v in found) == text
+    return found
+
+
+# ---- write_atomic --------------------------------------------------------------------------------------------------
+
+
+def test_write_atomic_writes_exact_utf8_text_with_lf_newlines(tmp_path: Path) -> None:
+    target = tmp_path / "out.svg"
+    write_atomic(target, "a\nb · c – d\n")
+    assert target.read_bytes() == "a\nb · c – d\n".encode()
+
+
+def test_write_atomic_replaces_existing_file_and_leaves_no_temporary_file(tmp_path: Path) -> None:
+    target = tmp_path / "out.svg"
+    target.write_text("old", encoding="utf-8")
+    write_atomic(target, "new")
+    assert target.read_text(encoding="utf-8") == "new"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_write_atomic_creates_missing_parent_directories(tmp_path: Path) -> None:
+    target = tmp_path / "assets" / "deep" / "out.svg"
+    write_atomic(target, "x")
+    assert target.read_text(encoding="utf-8") == "x"
+
+
+@POSIX_ONLY
+def test_write_atomic_file_is_world_readable(tmp_path: Path) -> None:
+    target = tmp_path / "out.svg"
+    write_atomic(target, "x")
+    assert target.stat().st_mode & 0o777 == 0o644
+
+
+def test_write_atomic_onto_directory_raises_metrics_error_and_removes_temporary_file(tmp_path: Path) -> None:
+    target = tmp_path / "taken"
+    target.mkdir()
+    with pytest.raises(MetricsError, match="could not write the output file"):
+        write_atomic(target, "x")
+    assert list(tmp_path.iterdir()) == [target]
+    assert list(target.iterdir()) == []
+
+
+def test_write_atomic_failing_replace_removes_temporary_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_: object) -> None:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr("repo_stats.metrics.output.os.replace", refuse)
+    target = tmp_path / "out.svg"
+    with pytest.raises(MetricsError, match=r"could not write the output file \(PermissionError\)"):
+        write_atomic(target, "x")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_write_atomic_parent_that_is_a_file_raises_metrics_error(tmp_path: Path) -> None:
+    (tmp_path / "blocker").write_text("file", encoding="utf-8")
+    with pytest.raises(MetricsError, match="could not write the output file"):
+        write_atomic(tmp_path / "blocker" / "out.svg", "x")
+
+
+def test_resolve_output_rejects_existing_directory(tmp_path: Path) -> None:
+    (tmp_path / "assets").mkdir()
+    with pytest.raises(MetricsError, match="directory"):
+        resolve_output("assets", workspace_root({"GITHUB_WORKSPACE": str(tmp_path)}))
+
+
+# ---- set_outputs ---------------------------------------------------------------------------------------------------
+
+
+def test_set_outputs_appends_delimiter_form_with_random_delimiters(tmp_path: Path) -> None:
+    target = tmp_path / "gh_output"
+    target.write_text("existing<<EOF\nkept\nEOF\n", encoding="utf-8")
+    set_outputs({"GITHUB_OUTPUT": str(target)}, {"changed": "true", "path": "assets/a.svg"})
+    set_outputs({"GITHUB_OUTPUT": str(target)}, {"changed": "false"})
+    text = target.read_text(encoding="utf-8")
+    assert text.startswith("existing<<EOF\nkept\nEOF\n")
+    found = entries(text.removeprefix("existing<<EOF\nkept\nEOF\n"))
+    assert [(name, value) for name, _, value in found] == [
+        ("changed", "true"),
+        ("path", "assets/a.svg"),
+        ("changed", "false"),
+    ]
+    assert len({delimiter for _, delimiter, _ in found}) == 3
+
+
+def test_set_outputs_keeps_a_multi_line_value_inside_its_delimiter(tmp_path: Path) -> None:
+    target = tmp_path / "gh_output"
+    set_outputs({"GITHUB_OUTPUT": str(target)}, {"path": "a\nb=c\nEOF"})
+    ((name, _, value),) = entries(target.read_text(encoding="utf-8"))
+    assert (name, value) == ("path", "a\nb=c\nEOF")
+
+
+def test_set_outputs_writes_utf8_and_lf_only(tmp_path: Path) -> None:
+    target = tmp_path / "gh_output"
+    set_outputs({"GITHUB_OUTPUT": str(target)}, {"path": "é·–.svg"})
+    raw = target.read_bytes()
+    assert b"\r" not in raw
+    assert "é·–.svg".encode() in raw
+
+
+@pytest.mark.parametrize("env", [{}, {"GITHUB_OUTPUT": ""}])
+def test_set_outputs_without_target_prints_to_stderr(
+    env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    set_outputs(env, {"changed": "true", "path": "a.svg"})
+    captured = capsys.readouterr()
+    assert captured.err == "output changed=true\noutput path=a.svg\n"
+    assert captured.out == ""
+    assert list(tmp_path.iterdir()) == []
+
+
+# ---- write_summary -------------------------------------------------------------------------------------------------
+
+
+def test_write_summary_appends_lines_with_trailing_newline(tmp_path: Path) -> None:
+    target = tmp_path / "summary.md"
+    target.write_text("# earlier\n", encoding="utf-8")
+    write_summary({"GITHUB_STEP_SUMMARY": str(target)}, ["- one", "- two · é"])
+    write_summary({"GITHUB_STEP_SUMMARY": str(target)}, ["- three"])
+    assert target.read_bytes() == "# earlier\n- one\n- two · é\n- three\n".encode()
+
+
+@pytest.mark.parametrize("env", [{}, {"GITHUB_STEP_SUMMARY": ""}])
+def test_write_summary_without_target_prints_to_stderr(env: dict[str, str], capsys: pytest.CaptureFixture[str]) -> None:
+    write_summary(env, ["- one", "- two"])
+    captured = capsys.readouterr()
+    assert captured.err == "- one\n- two\n"
+    assert captured.out == ""
+
+
+def test_write_summary_unwritable_target_warns_without_raising_or_leaking_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    unwritable = tmp_path / "secret-dir-name"
+    unwritable.mkdir()
+    write_summary({"GITHUB_STEP_SUMMARY": str(unwritable)}, ["- one"])
+    err = capsys.readouterr().err
+    assert err.startswith("warning: could not write the step summary (")
+    assert "secret-dir-name" not in err
