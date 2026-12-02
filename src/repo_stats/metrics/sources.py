@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
@@ -18,6 +18,8 @@ from repo_stats.metrics.periods import DailyDownloads
 MAX_RESPONSE_BYTES = 5_000_000
 MAX_HOPS = 5
 USER_AGENT = "repo-stats-metrics"
+#: The one GitHub API base: the request default and the reference of the run's token-safety check.
+GITHUB_API = "https://api.github.com"
 ENV_TEST_GITHUB_API = "REPO_STATS_TEST_GITHUB_API_URL"
 ENV_TEST_PYPISTATS = "REPO_STATS_TEST_PYPISTATS_URL"
 ENV_TEST_DEPENDENTS = "REPO_STATS_TEST_DEPENDENTS_URL"
@@ -39,7 +41,7 @@ class HttpStatusError(MetricsError):
 class Endpoints:
     """Base URLs of the three upstream services."""
 
-    github_api: str = "https://api.github.com"
+    github_api: str = GITHUB_API
     pypistats: str = "https://pypistats.org"
     github_web: str = "https://github.com"
     #: Whether any base URL is a test override (such a run uses a direct connection, no proxy).
@@ -148,8 +150,13 @@ class Requester:
             location = self._one_hop(current, hop_headers)
             if isinstance(location, bytes):
                 return location
-            current = urljoin(current, location)
-            if _origin(current) != origin:
+            try:
+                current = urljoin(current, location)
+                same_origin = _origin(current) == origin
+            except ValueError as error:
+                msg = f"redirect to an invalid URL: {url}"
+                raise MetricsError(msg) from error
+            if not same_origin:
                 msg = f"redirect to another origin refused: {url}"
                 raise MetricsError(msg)
         msg = f"too many redirects: {url}"
@@ -194,10 +201,36 @@ class RepositoryInfo:
     id: int
     full_name: str
     stars: int
+    #: UTC date the repository was created on; ``None`` when the response carries none.
+    created_at: date | None = None
+
+
+def _created_date(value: object) -> date | None:
+    """Read the ``created_at`` timestamp of a repository response as a UTC date (``None`` when absent).
+
+    Examples:
+        >>> _created_date("2026-10-26T23:30:00-02:00")
+        datetime.date(2026, 10, 27)
+        >>> _created_date(None) is None
+        True
+
+    Raises:
+        MetricsError: If the value is present but not an ISO 8601 timestamp.
+    """
+    if value is None:
+        return None
+    try:
+        if not isinstance(value, str):
+            raise TypeError(type(value).__name__)
+        stamp = datetime.fromisoformat(value)
+    except (TypeError, ValueError) as error:
+        msg = "GitHub repository created_at is not a timestamp"
+        raise MetricsError(msg) from error
+    return (stamp.astimezone(UTC) if stamp.tzinfo else stamp).date()
 
 
 def fetch_repository(requester: Requester, endpoints: Endpoints, repository: str, token: str | None) -> RepositoryInfo:
-    """Read the numeric ID, canonical name and star count of a repository (redirects of a rename are followed).
+    """Read the ID, canonical name, star count and creation date of a repository (rename redirects are followed).
 
     Raises:
         MetricsError: On a request failure or an invalid payload.
@@ -211,7 +244,8 @@ def fetch_repository(requester: Requester, endpoints: Endpoints, repository: str
     if not repo_id or not isinstance(full_name, str):
         msg = "GitHub response has no repository id or full_name"
         raise MetricsError(msg)
-    return RepositoryInfo(repo_id, check_repository(full_name), check_number(payload.get("stargazers_count"), "stars"))
+    stars = check_number(payload.get("stargazers_count"), "stars")
+    return RepositoryInfo(repo_id, check_repository(full_name), stars, _created_date(payload.get("created_at")))
 
 
 class _DependentsParser(HTMLParser):

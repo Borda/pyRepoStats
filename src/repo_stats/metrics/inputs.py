@@ -78,7 +78,8 @@ class Options:
     """Validated inputs of one run."""
 
     output: str
-    repository: str
+    #: ``None`` only in a render-only run, which reads the repository from the stored file and never fetches it.
+    repository: str | None
     package: str | None
     frequency: Frequency
     periods: int | None
@@ -179,7 +180,8 @@ def parse_options(argv: Sequence[str] | None, env: Mapping[str, str]) -> Options
         The validated options.
 
     Raises:
-        MetricsError: On any invalid value or on the combination ``reset`` with ``render-only``.
+        MetricsError: On any invalid value, on the combination ``reset`` with ``render-only``, or on a missing
+            repository outside a render-only run.
     """
     raw = vars(build_parser(env).parse_args(argv))
     token = env.get(ENV_PREFIX + "TOKEN") or env.get("GITHUB_TOKEN") or ""
@@ -194,10 +196,14 @@ def parse_options(argv: Sequence[str] | None, env: Mapping[str, str]) -> Options
     if len(raw["title"]) > MAX_TITLE_LENGTH:
         msg = f"title must be at most {MAX_TITLE_LENGTH} characters"
         raise MetricsError(msg)
+    repository = raw["repository"] or env.get("GITHUB_REPOSITORY", "")
+    if not repository and not render_only:
+        msg = "repository is required: set the `repository` input or run where GITHUB_REPOSITORY is set"
+        raise MetricsError(msg)
     frequency = _choice(Frequency, raw["frequency"], "frequency", Frequency.WEEK)
     options = Options(
         output=raw["output"] or DEFAULT_OUTPUT,
-        repository=check_repository(raw["repository"] or env.get("GITHUB_REPOSITORY", "")),
+        repository=check_repository(repository) if repository else None,
         package=normalize_package(raw["package"]) if raw["package"] else None,
         frequency=frequency,
         periods=_integer(raw["periods"], "periods", PERIODS_BOUNDS),

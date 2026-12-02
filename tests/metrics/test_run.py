@@ -4,7 +4,19 @@ import json
 import xml.etree.ElementTree as ET
 from datetime import date
 
-from conftest import DEPENDENTS_PATH, PACKAGE, REPO, Harness, Reply, dependents_page, github_payload, pypistats_payload
+import pytest
+from conftest import (
+    DEPENDENTS_PATH,
+    PACKAGE,
+    REPO,
+    REPO_ID,
+    Harness,
+    Reply,
+    dependents_page,
+    github_payload,
+    pypistats_payload,
+)
+from test_state import V1_WEEKS, adopt, v1_svg
 
 from repo_stats.metrics.state import parse_state
 
@@ -128,6 +140,14 @@ def test_no_package_draws_dash_and_stores_null(harness: Harness) -> None:
     assert harness.run() == 0
     assert state_of(harness).history[0].downloads is None
     assert harness.server.count("/api/packages") == 0
+    assert "- stars 100, downloads —, used by 7\n" in (harness.workspace / "_summary.md").read_text()
+
+
+def test_summary_groups_thousands_of_every_count(harness: Harness) -> None:
+    harness.script_ok(stars=12_345, used_by="1,234")
+    assert harness.run(f"--package={PACKAGE}") == 0
+    summary = (harness.workspace / "_summary.md").read_text()
+    assert "- stars 12,345, downloads 70, used by 1,234\n" in summary
 
 
 def test_render_only_changes_color_without_any_request(harness: Harness) -> None:
@@ -186,6 +206,44 @@ def test_different_repository_id_refuses(harness: Harness) -> None:
     harness.run()
     harness.server.reply(f"/repos/{REPO}", github_payload(5, repo_id=999))
     assert harness.run() == 1
+
+
+def created_payload(created_at: str | None) -> Reply:
+    """Build a GitHub REST reply of the requested repository that carries (or omits) ``created_at``."""
+    body = {"id": REPO_ID, "full_name": REPO, "stargazers_count": 100}
+    if created_at is not None:
+        body["created_at"] = created_at
+    return Reply(body=json.dumps(body))
+
+
+# The v1 history starts with the week 2026-10-19..2026-10-25.
+@pytest.mark.parametrize(
+    "created_at",
+    ["2020-03-04T05:06:07Z", "2026-10-25T23:59:59Z", None],
+    ids=["old-repository", "created-in-first-period", "no-created-at"],
+)
+def test_v1_history_is_adopted_when_repository_predates_its_first_period_end(
+    harness: Harness, created_at: str | None
+) -> None:
+    harness.script_ok()
+    harness.server.reply(f"/repos/{REPO}", created_payload(created_at))
+    assert adopt(harness, v1_svg(REPO, PACKAGE, V1_WEEKS)) == 0
+    assert len(state_of(harness).history) == len(V1_WEEKS) + 1
+
+
+def test_v1_history_of_a_recreated_repository_is_refused_and_reset_replaces_it(harness: Harness) -> None:
+    harness.script_ok()
+    harness.server.reply(f"/repos/{REPO}", created_payload("2026-10-26T00:00:00Z"))  # after the first period ended
+    before = v1_svg(REPO, PACKAGE, V1_WEEKS)
+    assert adopt(harness, before) == 1
+    assert harness.svg.read_text() == before  # refused without reset, file untouched
+    assert adopt(harness, before, "--reset") == 0
+    state = state_of(harness)
+    assert (state.schema, state.repository_id, len(state.history)) == (2, REPO_ID, 1)
+    assert (
+        "was created on 2026-10-26, after the first stored period ended"
+        in (harness.workspace / "_summary.md").read_text()
+    )
 
 
 def test_package_added_later_recovers_from_package_since_only(harness: Harness) -> None:

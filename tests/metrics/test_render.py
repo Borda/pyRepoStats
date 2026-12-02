@@ -103,3 +103,18 @@ def test_state_element_survives_hostile_text() -> None:
     ET.fromstring(text)
     assert "<script" not in text
     assert parse_state(text) == state
+
+
+def test_skipped_period_breaks_the_downloads_line() -> None:
+    state = sample_state(n=6)
+    first, second, _, _, fifth, sixth = state.history  # weeks 2 and 3 were never recorded; all kept have downloads
+    kept = (
+        first,
+        second,
+        Record(fifth.start, fifth.end, fifth.stars, None, fifth.downloads, fifth.used_by),  # no prior week: no delta
+        sixth,
+    )
+    gapped = State(2, Frequency.WEEK, 7, "acme/widget", "acme-widget", date(2026, 8, 3), kept)
+    text = render_svg(gapped, Presentation())
+    assert text.count("<polyline") == 2  # 0-1 and 4-5 are not joined across the skipped weeks
+    assert text.count('class="ring"') == 4  # every reading still gets its own marker

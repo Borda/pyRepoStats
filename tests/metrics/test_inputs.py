@@ -121,6 +121,23 @@ def test_repository_grammar(harness: Harness, repository: str) -> None:
     assert harness.server.requests == []
 
 
+def test_render_only_needs_no_repository(harness: Harness) -> None:
+    harness.script_ok()
+    assert harness.run() == 0
+    harness.server.requests.clear()
+    assert harness.run("--render-only", "--stars-color=#112233", REPO_STATS_REPOSITORY="") == 0
+    assert harness.server.requests == []
+    assert "#112233" in harness.svg.read_text()
+
+
+def test_repository_is_required_when_fetching(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+    harness.script_ok()
+    assert harness.run(REPO_STATS_REPOSITORY="") == 1
+    assert "repository is required" in capsys.readouterr().err
+    assert harness.server.requests == []
+    assert not harness.svg.exists()
+
+
 @pytest.mark.parametrize(
     "argv",
     [

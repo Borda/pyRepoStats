@@ -197,6 +197,23 @@ def test_adoption_via_rename_lookup_and_mismatch(harness: Harness) -> None:
     assert adopt(harness, before) == 1
 
 
+def test_v1_repository_id_mismatch_is_replaced_by_reset_but_unresolvable_name_is_not(harness: Harness) -> None:
+    harness.script_ok()
+    harness.server.reply("/repos/acme/old", github_payload(1, repo_id=555, name="acme/old"))
+    before = v1_svg("acme/old", PACKAGE, V1_WEEKS)
+    assert adopt(harness, before) == 1
+    assert harness.svg.read_text() == before  # refused without reset, file untouched
+    assert adopt(harness, before, "--reset") == 0
+    state = parse_state(harness.svg.read_text())
+    assert (state.schema, state.repository_id, state.repository, len(state.history)) == (2, 4242, REPO, 1)
+    assert "reset discarded the history (the stored repository name belongs to a different repository)" in (
+        harness.workspace / "_summary.md"
+    ).read_text()
+    harness.server.reply("/repos/acme/old", Reply(404, b"{}"))
+    assert adopt(harness, before, "--reset") == 1  # an unresolvable name stays a hard refusal
+    assert harness.svg.read_text() == before
+
+
 def test_adoption_keeps_all_periods_above_limit_then_next_run_trims(harness: Harness) -> None:
     harness.script_ok(downloads_to=date(2026, 12, 1))
     assert adopt(harness, v1_svg(REPO, PACKAGE, V1_WEEKS), "--history-limit=2", "--periods=2") == 0
@@ -250,6 +267,19 @@ def test_large_v1_adoption_writes_small_enough_file(harness: Harness) -> None:
     size = harness.svg.stat().st_size
     assert size < MAX_V2_BYTES
     assert len(parse_state(harness.svg.read_text(), size).history) == 10_001
+
+
+def test_render_only_on_v1_file_near_cap_refuses_rather_than_write_unreadable_file(harness: Harness) -> None:
+    first = date(1700, 1, 4)  # a Monday
+    weeks = [(first + timedelta(weeks=i), 0, None if i == 0 else 0, 0, None) for i in range(10_400)]
+    source = v1_svg(REPO, PACKAGE, weeks)
+    assert MAX_V1_BYTES - 5_000 < len(source.encode()) <= MAX_V1_BYTES  # readable, but drawing pushes it over
+    harness.svg.parent.mkdir(parents=True)
+    harness.svg.write_text(source)
+    assert harness.run("--render-only", "--stars-color=#123456") == 1
+    assert harness.svg.read_text() == source  # the original file stays untouched
+    assert harness.outputs() == {}
+    assert harness.server.requests == []
 
 
 def test_v1_above_cap_is_unreadable_prior_file(harness: Harness) -> None:

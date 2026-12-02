@@ -19,6 +19,7 @@ from repo_stats.metrics.output import (
 from repo_stats.metrics.periods import DailyDownloads, completed_period
 from repo_stats.metrics.render import render_svg
 from repo_stats.metrics.sources import (
+    GITHUB_API,
     Endpoints,
     RepositoryInfo,
     Requester,
@@ -27,9 +28,14 @@ from repo_stats.metrics.sources import (
     fetch_used_by,
     resolve_endpoints,
 )
-from repo_stats.metrics.state import Record, State, UnreadablePriorFileError, read_prior_state, validate_state
-
-GITHUB_API = "https://api.github.com"
+from repo_stats.metrics.state import (
+    Record,
+    State,
+    UnreadablePriorFileError,
+    max_state_bytes,
+    read_prior_state,
+    validate_state,
+)
 
 
 @dataclass
@@ -56,18 +62,33 @@ def check_platform(env: Mapping[str, str], endpoints: Endpoints) -> None:
         raise MetricsError(msg)
 
 
-def _resolve_v1_repository(prior: State, repo: RepositoryInfo, lookup: Callable[[str], RepositoryInfo]) -> None:
-    """Make sure the repository named in an adopted v1 file is the requested one (rename redirects are followed)."""
-    if prior.repository.lower() == repo.full_name.lower():
-        return
-    try:
-        stored = lookup(prior.repository)
-    except MetricsError as error:
-        msg = f"the stored repository name does not resolve ({type(error).__name__})"
-        raise UnreadablePriorFileError(msg) from error
-    if stored.id != repo.id:
-        msg = "the stored repository name belongs to a different repository"
-        raise UnreadablePriorFileError(msg)
+def _v1_repository_problem(prior: State, repo: RepositoryInfo, lookup: Callable[[str], RepositoryInfo]) -> str | None:
+    """Tell why the history of an adopted v1 file is not the requested repository's (rename redirects are followed).
+
+    A v1 file stores no repository ID, so a repository deleted and recreated under the same name can only be told
+    apart by its creation date: one created after the first stored period ended cannot own that history. A
+    recreation that happened before that date stays undetectable.
+
+    Returns:
+        ``None`` when the history is the requested repository's, else the problem a ``reset`` may discard.
+
+    Raises:
+        UnreadablePriorFileError: If the stored name cannot be resolved, so nothing proves it is another series.
+    """
+    if prior.repository.lower() != repo.full_name.lower():
+        try:
+            stored = lookup(prior.repository)
+        except MetricsError as error:
+            msg = f"the stored repository name does not resolve ({type(error).__name__})"
+            raise UnreadablePriorFileError(msg) from error
+        if stored.id != repo.id:
+            return "the stored repository name belongs to a different repository"
+    if repo.created_at and prior.history and repo.created_at > prior.history[0].end:
+        return (
+            f"the repository was created on {repo.created_at.isoformat()}, after the first stored period ended "
+            f"({prior.history[0].end.isoformat()})"
+        )
+    return None
 
 
 def resolve_identity(
@@ -80,7 +101,7 @@ def resolve_identity(
 
     Raises:
         MetricsError: On a conflicting change without ``reset``.
-        UnreadablePriorFileError: If a v1 file's repository does not resolve to the requested one.
+        UnreadablePriorFileError: If a v1 file's stored repository name cannot be resolved at all.
     """
     fresh = State(2, options.frequency, repo.id, repo.full_name, options.package, None, ())
     if prior is None:
@@ -88,7 +109,9 @@ def resolve_identity(
     adopted = prior.schema == 1
     problems: list[str] = []
     if adopted:
-        _resolve_v1_repository(prior, repo, lookup)
+        mismatch = _v1_repository_problem(prior, repo, lookup)
+        if mismatch is not None:
+            problems.append(mismatch)
         since = prior.history[0].start if prior.history else None
         current = replace(prior, schema=2, repository_id=repo.id, repository=repo.full_name, package_since=since)
     else:
@@ -109,7 +132,10 @@ def resolve_identity(
         report.warn(f"reset discarded the history ({'; '.join(problems)})")
         return fresh, False
     if options.reset:
-        report.warn("reset ignored: the stored series matches the inputs, history kept")
+        report.warn(
+            "reset ignored: the stored series matches the inputs, history kept; reset acts only on a conflicting "
+            "series, so remove `reset` from a scheduled workflow"
+        )
     if current.package != options.package:
         current = replace(current, package=options.package, package_since=None)
     return current, adopted
@@ -211,6 +237,9 @@ def _soft_downloads(
 
 def update_state(prior: State | None, options: Options, endpoints: Endpoints, report: Report) -> State:
     """Fetch the three metrics and record the latest completed period on top of the prior state."""
+    if options.repository is None:
+        msg = "repository is required to fetch the metrics"
+        raise MetricsError(msg)
     requester = Requester(direct=endpoints.overridden)
     repo = fetch_repository(requester, endpoints, options.repository, options.token)
 
@@ -231,6 +260,11 @@ def update_state(prior: State | None, options: Options, endpoints: Endpoints, re
     return state
 
 
+def _count(value: int | None) -> str:
+    """Format a count with thousands grouping, or a dash when it was not read (as the SVG does)."""
+    return "—" if value is None else f"{value:,}"
+
+
 def summary_lines(state: State, report: Report, changed: bool, *, render_only: bool) -> list[str]:
     """Build the step summary text."""
     latest = state.history[-1] if state.history else None
@@ -240,15 +274,32 @@ def summary_lines(state: State, report: Report, changed: bool, *, render_only: b
         lines.append(f"- `{state.repository}`: no completed {state.frequency.value} recorded yet")
     else:
         lines.append(f"- `{state.repository}`: {mode}, {state.frequency.value} ending {latest.end.isoformat()}")
-        lines.append(f"- stars {latest.stars:,}, downloads {latest.downloads}, used by {latest.used_by}")
+        stars, downloads, used_by = (_count(v) for v in (latest.stars, latest.downloads, latest.used_by))
+        lines.append(f"- stars {stars}, downloads {downloads}, used by {used_by}")
     lines.append(f"- file changed: {str(changed).lower()}")
     lines += [f"- note: {note}" for note in report.notes]
     lines += [f"- warning: {warning}" for warning in report.warnings]
     return lines
 
 
+def _check_readable_size(state: State, text: str) -> None:
+    """Refuse a file the next run could not read back, before the existing file is touched."""
+    size, cap = len(text.encode()), max_state_bytes(state.schema)
+    if size > cap:
+        msg = (
+            f"the rendered file would be {size:,} bytes, above the {cap:,}-byte reader cap of a schema "
+            f"{state.schema} file; the existing file stays untouched (a run that is not render-only adopts a "
+            "schema 1 file into schema 2, which has a higher cap)"
+        )
+        raise MetricsError(msg)
+
+
 def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
     """Execute one run and return whether the output file changed.
+
+    Overlapping runs on the same ``output`` are not coordinated here; serialize them with a workflow
+    ``concurrency`` group (``cancel-in-progress: false``), the intended mechanism, which arrives in the follow-up
+    workflow change.
 
     Raises:
         MetricsError: On any refusal or failure; nothing is written in that case.
@@ -268,6 +319,7 @@ def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
     text = render_svg(state, replace(options.presentation, periods=periods))
     changed = not unchanged(target, text)
     if changed:
+        _check_readable_size(state, text)
         write_atomic(target, text)
     set_outputs(env, {"changed": str(changed).lower(), "path": relative})
     write_summary(env, summary_lines(state, report, changed, render_only=options.render_only))

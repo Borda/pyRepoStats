@@ -4,10 +4,14 @@ import os
 import secrets
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
 from repo_stats.metrics.common import MetricsError
+
+# Fixed and short so the temporary name never depends on the output basename (which may be near NAME_MAX); the random
+# part ``tempfile`` adds keeps it unique, and it sits in the target's directory so ``os.replace`` stays atomic.
+_TEMPORARY_PREFIX = ".repo-stats-"
 
 
 def workspace_root(env: Mapping[str, str]) -> Path:
@@ -44,12 +48,7 @@ def resolve_output(output: str, workspace: Path) -> tuple[Path, str]:
         msg = "output must not point into git metadata"
         raise MetricsError(msg)
     relative = PurePosixPath(*parts)
-    current = workspace
-    for part in parts:
-        current = current / part
-        if current.is_symlink():
-            msg = "output must not pass through a symbolic link"
-            raise MetricsError(msg)
+    _reject_symlinks(workspace.joinpath(*parts[:i]) for i in range(1, len(parts) + 1))
     target = Path(os.path.realpath(workspace / relative))
     if not target.is_relative_to(workspace) or target == workspace:
         msg = "output must resolve inside the workspace"
@@ -62,6 +61,14 @@ def resolve_output(output: str, workspace: Path) -> tuple[Path, str]:
         msg = "output is a directory"
         raise MetricsError(msg)
     return workspace / relative, relative.as_posix()
+
+
+def _reject_symlinks(candidates: Iterable[Path]) -> None:
+    """Reject the first candidate that is a symbolic link."""
+    for candidate in candidates:
+        if candidate.is_symlink():
+            msg = "output must not pass through a symbolic link"
+            raise MetricsError(msg)
 
 
 def _reject_workspace_git(target: Path, workspace: Path) -> None:
@@ -80,14 +87,23 @@ def _reject_workspace_git(target: Path, workspace: Path) -> None:
 def write_atomic(path: Path, text: str) -> None:
     """Write ``text`` to ``path`` atomically (temporary file beside it, then replace).
 
+    ``path`` is expected to come from :func:`resolve_output`, whose workspace root is already fully resolved, so no
+    component of an acceptable ``path`` is a symbolic link. The no-symlink check is repeated here immediately before the
+    directories are created and again before the temporary file is created, which shortens the window between
+    validation and write but does not close it: the check and the write still go by name. The workspace is assumed to
+    have a single writer (this process) while a run is in flight; a concurrent local actor that can swap a directory
+    for a symbolic link between the last check and the write is outside the threat model.
+
     Raises:
-        MetricsError: If the directory or the file cannot be written.
+        MetricsError: If a component of ``path`` is a symbolic link, or the directory or the file cannot be written.
     """
     temporary: Path | None = None
     try:
+        _reject_symlinks((path, *path.parents))
         path.parent.mkdir(parents=True, exist_ok=True)
+        _reject_symlinks((path, *path.parents))
         with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", newline="\n", prefix=f".{path.name}.", suffix=".tmp", dir=path.parent, delete=False
+            "w", encoding="utf-8", newline="\n", prefix=_TEMPORARY_PREFIX, suffix=".tmp", dir=path.parent, delete=False
         ) as handle:
             temporary = Path(handle.name)
             handle.write(text)

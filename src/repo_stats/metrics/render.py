@@ -69,6 +69,11 @@ def format_count(value: int) -> str:
     return f"{value // 100_000 / 10:.1f}".removesuffix(".0") + "M"
 
 
+def _follows(previous: Record, record: Record) -> bool:
+    """Tell whether ``record`` starts the day after ``previous`` ended, i.e. no period was skipped between them."""
+    return record.start == previous.end + timedelta(days=1)
+
+
 def used_by_changes(history: Sequence[Record]) -> list[int | None]:
     """Derive the change of Used by between directly consecutive periods that both carry a reading.
 
@@ -85,7 +90,7 @@ def used_by_changes(history: Sequence[Record]) -> list[int | None]:
             previous is not None
             and previous.used_by is not None
             and record.used_by is not None
-            and record.start == previous.end + timedelta(days=1)
+            and _follows(previous, record)
         )
         changes.append(record.used_by - previous.used_by if known else None)  # type: ignore[union-attr, operator]
     return changes
@@ -291,8 +296,12 @@ def _bars_and_line(
             f'height="{max(abs(zero_y - top), 1.0):.1f}" rx="4" fill="{color}"/>'
         )
 
-    bars, segments, current = ['  <g id="bars">'], [], []
+    bars: list[str] = ['  <g id="bars">']
+    segments: list[list[tuple[float, float]]] = []
+    current: list[tuple[float, float]] = []
     for index, record in enumerate(display):
+        if index and current and not _follows(display[index - 1], record):
+            segments, current = [*segments, current], []  # a skipped period must not be bridged by the line
         x = PLOT_LEFT + (index + 0.5) * spacing
         if Metric.STARS in view.show and record.new_stars is not None:
             bars.append(

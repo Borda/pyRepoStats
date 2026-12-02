@@ -58,6 +58,16 @@ class State:
     history: tuple[Record, ...]
 
 
+def max_state_bytes(schema: int) -> int:
+    """Return the size cap of a file in the given schema, shared by the reader and the writer.
+
+    Examples:
+        >>> max_state_bytes(1) < max_state_bytes(2)
+        True
+    """
+    return MAX_V1_BYTES if schema == 1 else MAX_V2_BYTES
+
+
 class UnreadablePriorFileError(MetricsError):
     """The file at ``output`` is not a state this package can read (remove it or use a new ``output``)."""
 
@@ -286,8 +296,8 @@ def parse_state(svg: str, size: int | None = None) -> State:
         version = payload.get("schema_version")
         if version not in {1, 2} or isinstance(version, bool):
             raise UnreadablePriorFileError(f"unknown schema_version {version!r}")
-        if version == 1 and size > MAX_V1_BYTES:
-            raise UnreadablePriorFileError(f"a schema v1 file is larger than {MAX_V1_BYTES:,} bytes")
+        if size > max_state_bytes(version):
+            raise UnreadablePriorFileError(f"a schema v{version} file is larger than {max_state_bytes(version):,} bytes")
         state = _parse_v2(payload) if version == 2 else _parse_v1(payload)
         validate_state(state)
     except UnreadablePriorFileError:
@@ -324,6 +334,7 @@ __all__ = [
     "Record",
     "State",
     "UnreadablePriorFileError",
+    "max_state_bytes",
     "parse_state",
     "read_prior_state",
     "serialize_state",
