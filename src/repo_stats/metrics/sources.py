@@ -135,7 +135,7 @@ class Requester:
         """Fetch one bounded response body.
 
         The token is attached to each hop itself and never copied to a redirected request. A redirect is followed
-        only to the same origin (scheme, host and port) as ``url`` and for at most ``MAX_HOPS`` hops.
+        only to the same origin (scheme, host and port) as ``url`` and for at most ``MAX_HOPS`` redirects.
 
         Raises:
             HttpStatusError: On an HTTP error status.
