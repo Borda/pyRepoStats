@@ -6,9 +6,14 @@ import logging
 import os
 
 import matplotlib.pyplot as plt
+import pandas as pd
 
 from repo_stats.github import GitHub
 from repo_stats.stats import DATETIME_FREQ
+
+# default display size was changed in pandas v0.23; kept out of `repo_stats/__init__.py` so that the
+# stdlib-only `repo_stats.metrics` path never imports pandas
+pd.set_option("display.max_columns", 20)
 
 PATH_ROOT = os.path.dirname(os.path.dirname(__file__))
 #: take global setting from OS env
