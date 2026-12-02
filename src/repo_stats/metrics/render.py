@@ -15,7 +15,10 @@ PLOT_LEFT, PLOT_TOP, PLOT_WIDTH, PLOT_HEIGHT = 100.0, 240.0, 1000.0, 290.0
 PLOT_BOTTOM = PLOT_TOP + PLOT_HEIGHT
 PLOT_RIGHT = PLOT_LEFT + PLOT_WIDTH
 FONT = "DejaVu Sans, Arial, sans-serif"
-_LABEL_CHAR_PX, _LABEL_GAP_PX = 6.5, 6.0  # generous per-character width of a 12 px label and the gap kept between labels
+_LABEL_CHAR_PX, _LABEL_GAP_PX = (
+    6.5,
+    6.0,
+)  # generous per-character width of a 12 px label and the gap kept between labels
 _CAPTION_CHAR_PX, _CAPTION_GAP_PX = 10.5, 20.0  # generous width of a 14 px bold capital and the gap between captions
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _PALETTES = {
@@ -282,7 +285,8 @@ def _axes(scale: _Scale, view: Presentation, adjective: str) -> list[str]:
         lines += [
             f'    <text class="lg" x="1086" y="221" font-size="14" font-weight="700" text-anchor="end">'
             f"{adjective.upper()} DOWNLOADS</text>",
-            f'    <rect x="{PLOT_RIGHT - 12:.1f}" y="211" width="12" height="10" rx="2" fill="{view.downloads_color}"/>',
+            f'    <rect x="{PLOT_RIGHT - 12:.1f}" y="211" width="12" height="10" rx="2" '
+            f'fill="{view.downloads_color}"/>',
         ]
     lines.append("  </g>")
     return lines

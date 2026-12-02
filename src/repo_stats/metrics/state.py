@@ -297,7 +297,9 @@ def parse_state(svg: str, size: int | None = None) -> State:
         if version not in {1, 2} or isinstance(version, bool):
             raise UnreadablePriorFileError(f"unknown schema_version {version!r}")
         if size > max_state_bytes(version):
-            raise UnreadablePriorFileError(f"a schema v{version} file is larger than {max_state_bytes(version):,} bytes")
+            raise UnreadablePriorFileError(
+                f"a schema v{version} file is larger than {max_state_bytes(version):,} bytes"
+            )
         state = _parse_v2(payload) if version == 2 else _parse_v1(payload)
         validate_state(state)
     except UnreadablePriorFileError:

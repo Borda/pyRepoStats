@@ -206,9 +206,10 @@ def test_v1_repository_id_mismatch_is_replaced_by_reset_but_unresolvable_name_is
     assert adopt(harness, before, "--reset") == 0
     state = parse_state(harness.svg.read_text())
     assert (state.schema, state.repository_id, state.repository, len(state.history)) == (2, 4242, REPO, 1)
-    assert "reset discarded the history (the stored repository name belongs to a different repository)" in (
-        harness.workspace / "_summary.md"
-    ).read_text()
+    assert (
+        "reset discarded the history (the stored repository name belongs to a different repository)"
+        in (harness.workspace / "_summary.md").read_text()
+    )
     harness.server.reply("/repos/acme/old", Reply(404, b"{}"))
     assert adopt(harness, before, "--reset") == 1  # an unresolvable name stays a hard refusal
     assert harness.svg.read_text() == before
