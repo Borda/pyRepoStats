@@ -118,3 +118,40 @@ def test_skipped_period_breaks_the_downloads_line() -> None:
     text = render_svg(gapped, Presentation())
     assert text.count("<polyline") == 2  # 0-1 and 4-5 are not joined across the skipped weeks
     assert text.count('class="ring"') == 4  # every reading still gets its own marker
+
+
+@pytest.mark.parametrize("theme", list(Theme))
+def test_axis_captions_use_the_themed_text_class_and_keep_user_colors_on_swatches(theme: Theme) -> None:
+    view = Presentation(theme=theme, stars_color="#112233", used_by_color="#445566", downloads_color="#778899")
+    root = ET.fromstring(render_svg(sample_state(), view))
+    ns = "{http://www.w3.org/2000/svg}"
+    captions = [e for e in root.iter(f"{ns}text") if e.get("y") == "221"]
+    assert [e.text for e in captions] == ["NEW STARS", "NEW USED BY", "WEEKLY DOWNLOADS"]
+    assert all(e.get("class") == "lg" and e.get("fill") is None for e in captions)  # themed, never an inline fill
+    swatches = {e.get("fill") for e in root.iter(f"{ns}rect") if e.get("y") == "211"}
+    assert swatches == {"#112233", "#445566", "#778899"}
+    if theme is Theme.AUTO:
+        style = next(e for e in root.iter(f"{ns}style")).text or ""
+        assert ".lg{fill:" in style.split("@media")[1]  # the dark rule of the themed class is inside the media query
+
+
+def _tick_labels(text: str) -> list[str]:
+    """Return the period labels drawn under the plot."""
+    return [e.text or "" for e in ET.fromstring(text).iter() if e.tag.endswith("text") and e.get("y") == "552"]
+
+
+def test_labels_are_thinned_for_many_periods_but_every_period_is_drawn() -> None:
+    state = sample_state(Frequency.DAY, n=200)
+    text = render_svg(state, Presentation(periods=200))
+    labels = _tick_labels(text)
+    assert 0 < len(labels) < 40  # 200 labels of 12 px text would be 5 px apart
+    assert labels[-1] == "Feb 18"  # the latest period always keeps its label
+    assert text.count('class="ring"') == 199  # every period with downloads is still drawn (the sample lacks one)
+
+
+def test_default_windows_keep_every_label_unless_they_would_overlap() -> None:
+    assert len(_tick_labels(render_svg(sample_state(Frequency.WEEK, 12), Presentation()))) == 12
+    assert len(_tick_labels(render_svg(sample_state(Frequency.MONTH, 12), Presentation()))) == 12
+    daily = _tick_labels(render_svg(sample_state(Frequency.DAY, 30), Presentation(periods=30)))
+    assert daily[-1] == "Sep 1"  # two-digit-day labels are wider than the 33 px slot of 30 daily periods, so thinned
+    assert len(daily) < 30

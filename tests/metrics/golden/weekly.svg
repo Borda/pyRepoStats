@@ -31,8 +31,12 @@
     <text x="1112" y="390.0" text-anchor="start">3.7k</text>
     <text x="88" y="245.0" text-anchor="end">+80</text>
     <text x="1112" y="245.0" text-anchor="start">7.4k</text>
-    <text x="100" y="221" font-size="14" font-weight="700"><tspan fill="#b8860b">NEW STARS</tspan> · <tspan fill="#8315f9">NEW USED BY</tspan></text>
-    <text x="1100" y="221" fill="#2a78d6" font-size="14" font-weight="700" text-anchor="end">WEEKLY DOWNLOADS</text>
+    <rect x="100.0" y="211" width="12" height="10" rx="2" fill="#b8860b"/>
+    <text class="lg" x="118.0" y="221" font-size="14" font-weight="700">NEW STARS</text>
+    <rect x="232.5" y="211" width="12" height="10" rx="2" fill="#8315f9"/>
+    <text class="lg" x="250.5" y="221" font-size="14" font-weight="700">NEW USED BY</text>
+    <text class="lg" x="1086" y="221" font-size="14" font-weight="700" text-anchor="end">WEEKLY DOWNLOADS</text>
+    <rect x="1088.0" y="211" width="12" height="10" rx="2" fill="#2a78d6"/>
   </g>
   <g id="bars">
     <rect x="327.0" y="378.1" width="22.0" height="138.1" rx="4" fill="#b8860b"/>

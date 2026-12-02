@@ -1,5 +1,6 @@
 """SVG drawing: a pure function of the stored state and the presentation options (nothing is fetched here)."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -14,6 +15,8 @@ PLOT_LEFT, PLOT_TOP, PLOT_WIDTH, PLOT_HEIGHT = 100.0, 240.0, 1000.0, 290.0
 PLOT_BOTTOM = PLOT_TOP + PLOT_HEIGHT
 PLOT_RIGHT = PLOT_LEFT + PLOT_WIDTH
 FONT = "DejaVu Sans, Arial, sans-serif"
+_LABEL_CHAR_PX, _LABEL_GAP_PX = 6.5, 6.0  # generous per-character width of a 12 px label and the gap kept between labels
+_CAPTION_CHAR_PX, _CAPTION_GAP_PX = 10.5, 20.0  # generous width of a 14 px bold capital and the gap between captions
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _PALETTES = {
     "light": {
@@ -264,18 +267,23 @@ def _axes(scale: _Scale, view: Presentation, adjective: str) -> list[str]:
                 f'    <text x="1112" y="{y + 5:.1f}" text-anchor="start">'
                 f"{format_count(round(fraction * scale.line_max))}</text>"
             )
-    if left:
-        caption = []
-        if Metric.STARS in view.show:
-            caption.append(f'<tspan fill="{view.stars_color}">NEW STARS</tspan>')
-        if Metric.USED_BY in view.show:
-            caption.append(f'<tspan fill="{view.used_by_color}">NEW USED BY</tspan>')
-        lines.append(f'    <text x="100" y="221" font-size="14" font-weight="700">{" · ".join(caption)}</text>')
+    x = PLOT_LEFT
+    for metric, text, color in (
+        (Metric.STARS, "NEW STARS", view.stars_color),
+        (Metric.USED_BY, "NEW USED BY", view.used_by_color),
+    ):
+        if metric in view.show:
+            lines += [
+                f'    <rect x="{x:.1f}" y="211" width="12" height="10" rx="2" fill="{color}"/>',
+                f'    <text class="lg" x="{x + 18:.1f}" y="221" font-size="14" font-weight="700">{text}</text>',
+            ]
+            x += 18 + len(text) * _CAPTION_CHAR_PX + _CAPTION_GAP_PX
     if right:
-        lines.append(
-            f'    <text x="1100" y="221" fill="{view.downloads_color}" font-size="14" font-weight="700" '
-            f'text-anchor="end">{adjective.upper()} DOWNLOADS</text>'
-        )
+        lines += [
+            f'    <text class="lg" x="1086" y="221" font-size="14" font-weight="700" text-anchor="end">'
+            f"{adjective.upper()} DOWNLOADS</text>",
+            f'    <rect x="{PLOT_RIGHT - 12:.1f}" y="211" width="12" height="10" rx="2" fill="{view.downloads_color}"/>',
+        ]
     lines.append("  </g>")
     return lines
 
@@ -336,14 +344,28 @@ def _bars_and_line(
     return [*lines, "  </g>"]
 
 
+def _label_stride(labels: Sequence[str], spacing: float) -> int:
+    """Count how many periods one label must span so neighbouring labels do not overlap.
+
+    Examples:
+        >>> _label_stride(["Nov 9", "Nov 16"], 83.3)
+        1
+        >>> _label_stride(["Nov 18"] * 200, 5.0)
+        9
+    """
+    width = max((len(label) for label in labels), default=0) * _LABEL_CHAR_PX + _LABEL_GAP_PX
+    return max(1, math.ceil(width / spacing))
+
+
 def _labels(display: Sequence[Record], state: State) -> list[str]:
-    """Draw the period labels under the plot."""
+    """Draw the period labels under the plot, thinned out when the periods are too narrow; the latest is kept."""
     spacing = PLOT_WIDTH / len(display)
+    texts = [_tick_label(record, state) for record in display]
+    stride = _label_stride(texts, spacing)
     lines = [f'  <g class="mu" font-family="{FONT}" font-size="12" text-anchor="middle">']
-    for index, record in enumerate(display):
-        lines.append(
-            f'    <text x="{PLOT_LEFT + (index + 0.5) * spacing:.1f}" y="552">{_tick_label(record, state)}</text>'
-        )
+    for index, text in enumerate(texts):
+        if (len(texts) - 1 - index) % stride == 0:
+            lines.append(f'    <text x="{PLOT_LEFT + (index + 0.5) * spacing:.1f}" y="552">{text}</text>')
     return [*lines, "  </g>"]
 
 
