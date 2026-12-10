@@ -14,6 +14,7 @@ from repo_stats.metrics.common import (
     DEFAULT_HISTORY,
     DEFAULT_WINDOW,
     HISTORY_LIMIT_BOUNDS,
+    NAMED_COLORS,
     PERIODS_BOUNDS,
     Frequency,
     Metric,
@@ -28,31 +29,7 @@ from repo_stats.metrics.render import DEFAULT_COLORS, Presentation
 ENV_PREFIX = "REPO_STATS_"
 DEFAULT_OUTPUT = "assets/repo-stats.svg"
 MAX_TITLE_LENGTH = 80
-_COLOR_NAMES = frozenset(
-    {
-        "black",
-        "white",
-        "gray",
-        "grey",
-        "silver",
-        "red",
-        "crimson",
-        "orange",
-        "gold",
-        "goldenrod",
-        "yellow",
-        "green",
-        "teal",
-        "cyan",
-        "blue",
-        "navy",
-        "purple",
-        "magenta",
-        "pink",
-        "brown",
-        "transparent",
-    }
-)
+_COLOR_NAMES = frozenset(NAMED_COLORS) | {"transparent"}
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
 _DIGITS = re.compile(r"[0-9]{1,6}")
 _FIELDS = (

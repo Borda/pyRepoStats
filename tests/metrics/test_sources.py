@@ -28,6 +28,7 @@ from repo_stats.metrics.sources import (
     Requester,
     fetch_daily_downloads,
     fetch_repository,
+    fetch_used_by,
     parse_used_by,
     resolve_endpoints,
 )
@@ -66,7 +67,7 @@ def test_used_by_label_forms(label: str, expected: int) -> None:
     [
         "",
         "<p>12 Repositories</p>",
-        f'<a href="{DEPENDENTS_PATH}?dependent_type=PACKAGE">12 Packages</a>',
+        f'<a href="{DEPENDENTS_PATH}?dependent_type=PACKAGE">12 Repositories</a>',
         (
             f'<a href="{DEPENDENTS_PATH}?dependent_type=REPOSITORY">12 Repositories</a>'
             f'<a href="{DEPENDENTS_PATH}?dependent_type=REPOSITORY">13 Repositories</a>'
@@ -76,8 +77,16 @@ def test_used_by_label_forms(label: str, expected: int) -> None:
     ],
 )
 def test_used_by_strict_single_label(html: str) -> None:
-    with pytest.raises(MetricsError):
+    with pytest.raises(MetricsError, match="no repository count or conflicting counts"):
         parse_used_by(html, DEPENDENTS_PATH)
+
+
+@pytest.mark.parametrize("created_at", ["0001-01-01T00:00:00+01:00", "9999-12-31T23:00:00-02:00", "soon", 7])
+def test_unusable_creation_timestamp_rejected(server: FixtureServer, created_at: object) -> None:
+    body = {"id": 1, "full_name": REPO, "stargazers_count": 1, "created_at": created_at}
+    server.reply(f"/repos/{REPO}", Reply(body=json.dumps(body)))
+    with pytest.raises(MetricsError, match="created_at is not a timestamp"):
+        fetch_repository(Requester(direct=True), endpoints(server), REPO, None)
 
 
 def test_repository_payload_is_read(server: FixtureServer) -> None:
@@ -86,21 +95,24 @@ def test_repository_payload_is_read(server: FixtureServer) -> None:
     assert (info.id, info.full_name, info.stars) == (4242, REPO, 5)
 
 
+_STARS = "stars must be an integer"
+
+
 @pytest.mark.parametrize(
-    "body",
+    ("body", "message"),
     [
-        pytest.param({"id": 0, "full_name": REPO, "stargazers_count": 1}, id="zero-id"),
-        pytest.param({"id": 1, "full_name": "bad name", "stargazers_count": 1}, id="bad-name"),
-        pytest.param({"id": 1, "full_name": REPO, "stargazers_count": True}, id="bool-stars"),
-        pytest.param({"id": 1, "full_name": REPO, "stargazers_count": -1}, id="negative-stars"),
-        pytest.param({"id": 1, "full_name": REPO, "stargazers_count": MAX_NUMBER + 1}, id="stars-above-bound"),
-        pytest.param({"id": 1, "full_name": REPO}, id="no-stars"),
-        pytest.param([1], id="not-an-object"),
+        pytest.param({"id": 0, "full_name": REPO, "stargazers_count": 1}, "no repository id", id="zero-id"),
+        pytest.param({"id": 1, "full_name": "bad name", "stargazers_count": 1}, "owner/name", id="bad-name"),
+        pytest.param({"id": 1, "full_name": REPO, "stargazers_count": True}, _STARS, id="bool-stars"),
+        pytest.param({"id": 1, "full_name": REPO, "stargazers_count": -1}, _STARS, id="negative-stars"),
+        pytest.param({"id": 1, "full_name": REPO, "stargazers_count": MAX_NUMBER + 1}, _STARS, id="stars-above-bound"),
+        pytest.param({"id": 1, "full_name": REPO}, _STARS, id="no-stars"),
+        pytest.param([1], "is not an object", id="not-an-object"),
     ],
 )
-def test_invalid_repository_payload_rejected(server: FixtureServer, body: object) -> None:
+def test_invalid_repository_payload_rejected(server: FixtureServer, body: object, message: str) -> None:
     server.reply(f"/repos/{REPO}", Reply(body=json.dumps(body)))
-    with pytest.raises(MetricsError):
+    with pytest.raises(MetricsError, match=message):
         fetch_repository(Requester(direct=True), endpoints(server), REPO, None)
 
 
@@ -114,27 +126,32 @@ def row(day: str = "2026-11-01", downloads: object = 1, category: str = "without
     return {"category": category, "date": day, "downloads": downloads}
 
 
+_ROW = "invalid download row"
+
+
 @pytest.mark.parametrize(
-    "reply",
+    ("reply", "message"),
     [
-        pytest.param(rows(row(), row()), id="duplicate-day"),
-        pytest.param(rows(row(category="with_mirrors")), id="with-mirrors"),
-        pytest.param(rows(row(downloads=True)), id="bool-downloads"),
-        pytest.param(rows(row(downloads=-1)), id="negative-downloads"),
-        pytest.param(rows(row(downloads=MAX_NUMBER + 1)), id="downloads-above-bound"),
-        pytest.param(rows(row(day="not-a-date")), id="bad-date"),
-        pytest.param(rows(row(), package="someone-else"), id="other-package"),
-        pytest.param(rows(row(), kind="recent_downloads"), id="other-type"),
+        pytest.param(rows(row(), row()), "duplicate data", id="duplicate-day"),
+        pytest.param(rows(row(category="with_mirrors")), _ROW, id="with-mirrors"),
+        pytest.param(rows(row(downloads=True)), _ROW, id="bool-downloads"),
+        pytest.param(rows(row(downloads=-1)), _ROW, id="negative-downloads"),
+        pytest.param(rows(row(downloads=MAX_NUMBER + 1)), _ROW, id="downloads-above-bound"),
+        pytest.param(rows(row(day="not-a-date")), _ROW, id="bad-date"),
+        pytest.param(rows(row(), package="someone-else"), "does not match", id="other-package"),
+        pytest.param(rows(row(), kind="recent_downloads"), "not an overall downloads report", id="other-type"),
         pytest.param(
-            Reply(body=json.dumps({"package": PACKAGE, "type": "overall_downloads", "data": "x"})), id="data-not-list"
+            Reply(body=json.dumps({"package": PACKAGE, "type": "overall_downloads", "data": "x"})),
+            "no daily data",
+            id="data-not-list",
         ),
-        pytest.param(Reply(404, b"404"), id="not-found"),
-        pytest.param(Reply(body="404"), id="body-not-object"),
+        pytest.param(Reply(404, rows(row()).body), "HTTP 404", id="not-found"),  # a valid body: only the status fails
+        pytest.param(Reply(body="404"), "is not an object", id="body-not-object"),
     ],
 )
-def test_pypistats_invalid_payloads_rejected(server: FixtureServer, reply: Reply) -> None:
+def test_pypistats_invalid_payloads_rejected(server: FixtureServer, reply: Reply, message: str) -> None:
     server.reply(f"/api/packages/{PACKAGE}/overall", reply)
-    with pytest.raises(MetricsError):
+    with pytest.raises(MetricsError, match=message):
         fetch_daily_downloads(Requester(direct=True), endpoints(server), PACKAGE)
 
 
@@ -236,18 +253,24 @@ def test_malformed_redirect_location_raises_metrics_error(server: FixtureServer,
     assert [path for path, _ in server.requests] == ["/r"]
 
 
-def test_rename_lookup_redirect_to_other_origin_fails_the_run(harness: Harness, other: FixtureServer) -> None:
+def test_rename_lookup_redirect_to_other_origin_fails_the_run(
+    harness: Harness, other: FixtureServer, capsys: pytest.CaptureFixture[str]
+) -> None:
     harness.script_ok()
     harness.server.reply("/repos/acme/old", Reply(301, b"", {"Location": f"{other.url}/repos/x"}))
     assert adopt(harness, v1_svg("acme/old", PACKAGE, V1_WEEKS)) == 1
+    assert "redirect to another origin refused" in capsys.readouterr().err
+    assert harness.server.count("/repos/acme/old") == 1
     assert other.requests == []
 
 
 def test_initial_repository_request_redirect_to_other_origin_fails_the_run(
-    harness: Harness, other: FixtureServer
+    harness: Harness, other: FixtureServer, capsys: pytest.CaptureFixture[str]
 ) -> None:
     harness.server.reply(f"/repos/{REPO}", Reply(301, b"", {"Location": f"{other.url}/repos/x"}))
     assert harness.run() == 1
+    assert "redirect to another origin refused" in capsys.readouterr().err
+    assert harness.server.count(f"/repos/{REPO}") == 1
     assert other.requests == []
 
 
@@ -294,3 +317,21 @@ def test_override_requests_ignore_proxy_settings(harness: Harness, proxy: Fixtur
     assert harness.run(f"--package={PACKAGE}") == 0
     assert proxy.requests == []
     assert [harness.server.count(prefix) for prefix in ("/repos/", DEPENDENTS_PATH, "/api/packages/")] == [1, 1, 1]
+
+
+def test_override_with_port_out_of_range_rejected() -> None:
+    with pytest.raises(MetricsError, match="REPO_STATS_TEST_PYPISTATS_URL is not a valid URL"):
+        resolve_endpoints({"REPO_STATS_TEST_PYPISTATS_URL": "http://127.0.0.1:99999"})
+
+
+@pytest.mark.parametrize(
+    ("status", "attempts"), [pytest.param(404, 1, id="not-retried"), pytest.param(503, 2, id="retried-once")]
+)
+@mock.patch("repo_stats.metrics.sources.time.sleep", autospec=True)
+def test_used_by_http_failure_is_reported(
+    sleep_mock: mock.Mock, server: FixtureServer, status: int, attempts: int
+) -> None:
+    server.reply(DEPENDENTS_PATH, Reply(status))
+    with pytest.raises(HttpStatusError):
+        fetch_used_by(Requester(direct=True), endpoints(server), REPO)
+    assert len(server.requests) == attempts

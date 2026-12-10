@@ -1,5 +1,6 @@
 """Drawing: deterministic output, valid XML for every presentation, no markup from any text value."""
 
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -41,7 +42,7 @@ def sample_state(frequency: Frequency = Frequency.WEEK, n: int = 6, *, downloads
                 used_by + i * (2 - i % 3),
             )
         )
-    return State(2, frequency, 7, "acme/widget", "acme-widget", date(2026, 8, 3), tuple(records))
+    return State(2, frequency, 7, "acme/widget", "acme-widget", records[0].start, tuple(records))
 
 
 def test_render_is_deterministic_and_matches_golden() -> None:
@@ -65,23 +66,74 @@ def test_every_combination_is_well_formed_xml(frequency: Frequency, theme: Theme
     assert parse_state(text) == state  # the picture is also the database, whatever is drawn
 
 
+def axis_labels(state: State, axis_x: str) -> list[str | None]:
+    """Return the tick labels drawn at the horizontal position of one axis (88: bars, 1112: downloads)."""
+    texts = ET.fromstring(render_svg(state, Presentation())).iter("{http://www.w3.org/2000/svg}text")
+    return [text.text for text in texts if text.get("x") == axis_x]
+
+
+def one_week(value: int) -> State:
+    """Build a one-week state whose new stars and downloads both equal ``value``."""
+    week = date(2026, 8, 3)
+    record = Record(week, week + timedelta(days=6), value, value, value, 0)
+    return State(2, Frequency.WEEK, 7, "acme/widget", "acme-widget", week, (record,))
+
+
+@pytest.mark.parametrize(
+    ("value", "axis_x", "labels"),
+    [
+        pytest.param(1, "88", ["+0", "+1", "+2"], id="bars-one-unit"),
+        pytest.param(1, "1112", ["0", "1", "2"], id="downloads-one-unit"),
+        pytest.param(3, "88", ["+0", "+2", "+4"], id="bars-odd-span"),
+        pytest.param(3, "1112", ["0", "2", "4"], id="downloads-odd-span"),
+        pytest.param(10**15, "88", ["+0", "+500T", "+1000T"], id="bars-largest"),
+        pytest.param(10**15, "1112", ["0", "500T", "1000T"], id="downloads-largest"),
+    ],
+)
+def test_axis_labels_each_gridline_with_own_value(value: int, axis_x: str, labels: list[str]) -> None:
+    assert axis_labels(one_week(value), axis_x) == labels
+
+
 @pytest.mark.parametrize(
     ("axis_x", "labels"),
     [pytest.param("88", ["+0", "+1", "+2"], id="bars"), pytest.param("1112", ["0", "1", "2"], id="downloads")],
 )
-def test_one_unit_axis_labels_each_gridline_with_own_value(axis_x: str, labels: list[str]) -> None:
-    week = date(2026, 8, 3)
-    record = Record(week, week + timedelta(days=6), 10, 1, 1, 0)
-    state = State(2, Frequency.WEEK, 7, "acme/widget", "acme-widget", week, (record,))
-    texts = ET.fromstring(render_svg(state, Presentation())).iter("{http://www.w3.org/2000/svg}text")
-    assert [text.text for text in texts if text.get("x") == axis_x] == labels
+def test_empty_history_labels_each_gridline_with_own_value(axis_x: str, labels: list[str]) -> None:
+    assert axis_labels(State(2, Frequency.WEEK, 7, "acme/widget", None, None, ()), axis_x) == labels
 
 
-def test_widest_title_fits_image() -> None:
-    title = "W" * 80
+@pytest.mark.parametrize("glyph", ["W", "d", "0", "#", "œ", "ж"])
+def test_long_title_is_held_inside_image(glyph: str) -> None:
+    title = glyph * 80
     root = ET.fromstring(render_svg(sample_state(), Presentation(title=title)))
     drawn = next(text for text in root.iter("{http://www.w3.org/2000/svg}text") if text.text == title)
-    assert float(drawn.attrib["font-size"]) * len(title) <= 1088  # a bold W is about 1 em wide
+    assert float(drawn.attrib["textLength"]) <= 1088  # the renderer enforces the width, whatever the font
+    assert drawn.attrib["lengthAdjust"] == "spacingAndGlyphs"
+
+
+def style_of(view: Presentation) -> str:
+    """Return the CSS of a rendered sample."""
+    return ET.fromstring(render_svg(sample_state(), view)).find("{http://www.w3.org/2000/svg}style").text
+
+
+@pytest.mark.parametrize(
+    ("theme", "background", "text_color"),
+    [
+        pytest.param(Theme.LIGHT, "#0b0b0b", "#ffffff", id="dark-under-light-theme"),
+        pytest.param(Theme.DARK, "white", "#000000", id="light-under-dark-theme"),
+        pytest.param(Theme.AUTO, "#000", "#ffffff", id="dark-under-auto-theme"),
+        pytest.param(Theme.LIGHT, "teal", "#ffffff", id="mid-dark"),
+        pytest.param(Theme.LIGHT, "#808080", "#000000", id="mid-gray"),
+    ],
+)
+def test_background_override_picks_readable_text_color(theme: Theme, background: str, text_color: str) -> None:
+    style = style_of(Presentation(theme=theme, background=background))
+    # every text class, in every rule: no color scheme and no muted shade brings a second color back
+    assert set(re.findall(r"\.(?:tx|mu|lg|em)\{fill:(#[0-9a-f]+)\}", style)) == {text_color}
+
+
+def test_transparent_background_keeps_theme_text() -> None:
+    assert re.findall(r"\.tx\{fill:(#[0-9a-f]+)\}", style_of(Presentation(background="transparent"))) == ["#0b0b0b"]
 
 
 def test_empty_history_renders_placeholder() -> None:
@@ -92,9 +144,12 @@ def test_empty_history_renders_placeholder() -> None:
     assert "will appear" in text
 
 
-def test_negative_delta_uses_negative_color_and_gap_breaks_the_line() -> None:
+def test_negative_star_delta_uses_negative_color() -> None:
+    assert "#e85d75" in render_svg(sample_state(), Presentation(show=(Metric.STARS,)))  # the -3 stars bar
+
+
+def test_missing_downloads_break_the_line() -> None:
     text = render_svg(sample_state(), Presentation())
-    assert "#e85d75" in text  # the -3 stars bar
     assert text.count("<polyline") == 2  # periods 0-2 and 4-5; period 3 has no downloads and breaks the line
     assert text.count('class="ring"') == 5  # one point per period that has downloads
 

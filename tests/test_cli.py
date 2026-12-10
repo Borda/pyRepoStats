@@ -1,5 +1,7 @@
 import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -23,6 +25,16 @@ def run_cli(args: str) -> None:
     """Run the CLI entry point with a command line."""
     with mock.patch("argparse._sys.argv", ["any.py", *args.split()]):
         cli_main()
+
+
+def test_importing_cli_keeps_caller_display_setting():
+    """The display override belongs to the analyze command, not to importing the module."""
+    code = (
+        "import pandas as pd; pd.set_option('display.max_columns', 7); import repo_stats.cli; "
+        "print(pd.get_option('display.max_columns'))"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120)
+    assert done.stdout.strip() == "7"
 
 
 @pytest.mark.parametrize(

@@ -21,9 +21,17 @@ STATE_ELEMENT_ID = "weekly-metrics-state"
 MAX_V2_BYTES = 4_000_000
 #: Reader cap of a v1 file (the source generator's own cap).
 MAX_V1_BYTES = 1_000_000
-_ELEMENT = re.compile(rf'<metadata id="{STATE_ELEMENT_ID}">([^<]*)</metadata>')
-#: Comments and CDATA sections (closed or running to the end): text inside them is not an element of the document.
-_NOT_MARKUP = re.compile(r"<!--.*?(?:-->|\Z)|<!\[CDATA\[.*?(?:\]\]>|\Z)", re.DOTALL)
+#: One piece of markup, matched left to right, so text inside a comment, CDATA section, processing instruction or
+#: attribute value is never taken for an element. A piece left open runs to the end of the document.
+_MARKUP = re.compile(
+    r"<!--.*?(?:-->|\Z)"
+    r"|<!\[CDATA\[.*?(?:\]\]>|\Z)"
+    r"|<\?.*?(?:\?>|\Z)"
+    rf'|<metadata id="{STATE_ELEMENT_ID}">(?P<payload>[^<]*)</metadata>'
+    r"|(?P<declaration><!)"  # a DOCTYPE could define content of its own, and the writer never writes one
+    r"""|<(?:"[^"]*(?:"|\Z)|'[^']*(?:'|\Z)|[^'"<>]+)*+>?""",  # any other tag, quoted attribute values included
+    re.DOTALL,
+)
 _BAD_REFERENCE = re.compile(r"&(?!(?:amp|lt|gt);)")
 _REFERENCE = re.compile(r"&(amp|lt|gt);")
 _UNESCAPE = {"amp": "&", "lt": "<", "gt": ">"}
@@ -94,10 +102,7 @@ def validate_state(state: State) -> None:
     if state.schema == 1:
         _validate_v1_shape(state)
     elif state.schema == 2:
-        check_number(state.repository_id, "repository id")
-        if not state.repository_id:
-            msg = "repository id must be positive"
-            raise MetricsError(msg)
+        _validate_v2_shape(state)
     else:
         msg = f"unknown schema_version {state.schema!r}"
         raise MetricsError(msg)
@@ -105,6 +110,18 @@ def validate_state(state: State) -> None:
     for record in state.history:
         _validate_record(record, state.frequency, previous)
         previous = record
+
+
+def _validate_v2_shape(state: State) -> None:
+    """Check what a schema v2 state must hold beyond the rules shared with v1."""
+    check_number(state.repository_id, "repository id")
+    if not state.repository_id:
+        msg = "repository id must be positive"
+        raise MetricsError(msg)
+    since = state.package_since
+    if any(r.downloads is not None and (since is None or r.start < since) for r in state.history):
+        msg = "only periods from package_since on may have downloads"
+        raise MetricsError(msg)
 
 
 def _validate_v1_shape(state: State) -> None:
@@ -130,6 +147,11 @@ def _validate_record(record: Record, frequency: Frequency, previous: Record | No
         check_number(record.new_stars, "new_stars", signed=True)
     if previous is None:
         return
+    _validate_link(record, previous)
+
+
+def _validate_link(record: Record, previous: Record) -> None:
+    """Check the order of two stored periods and the delta between them."""
     if record.start <= previous.end:
         msg = "history must be strictly chronological"
         raise MetricsError(msg)
@@ -266,11 +288,23 @@ def _parse_v1(payload: dict[str, object]) -> State:
     return State(1, Frequency.WEEK, None, payload["repository"], package, None, tuple(records))
 
 
+def _state_payloads(svg: str) -> list[str]:
+    """Return the payload of every state element that is an element of the document, not text inside other markup."""
+    found = []
+    for piece in _MARKUP.finditer(svg):
+        if piece["declaration"]:
+            raise UnreadablePriorFileError("the file holds a DOCTYPE or another declaration")
+        if piece["payload"] is not None:
+            found.append(piece["payload"])
+    return found
+
+
 def parse_state(svg: str, size: int | None = None) -> State:
     """Extract and validate the state of an SVG document.
 
     Only the literal wrapper ``<metadata id="weekly-metrics-state">`` is read, and only the references ``&amp;``,
-    ``&lt;`` and ``&gt;`` are decoded, so a hand-edited payload cannot smuggle markup into a rewritten file.
+    ``&lt;`` and ``&gt;`` are decoded, so a hand-edited payload cannot smuggle markup into a rewritten file. A schema
+    v2 payload must read exactly as ``serialize_state`` writes it.
 
     Args:
         svg: Document text.
@@ -285,14 +319,15 @@ def parse_state(svg: str, size: int | None = None) -> State:
     size = len(svg.encode()) if size is None else size
     if size > MAX_V2_BYTES:
         raise UnreadablePriorFileError(f"the file is larger than {MAX_V2_BYTES:,} bytes")
-    found = _ELEMENT.findall(_NOT_MARKUP.sub("", svg))
+    found = _state_payloads(svg)
     if len(found) != 1:
         raise UnreadablePriorFileError("expected exactly one plain weekly-metrics-state metadata element")
     raw = found[0]
     if "]]>" in raw or _BAD_REFERENCE.search(raw) or has_forbidden_char(raw):
         raise UnreadablePriorFileError("the state payload holds markup, an unsupported reference or a bad character")
     try:
-        payload = json.loads(_REFERENCE.sub(lambda m: _UNESCAPE[m.group(1)], raw))
+        text = _REFERENCE.sub(lambda m: _UNESCAPE[m.group(1)], raw)
+        payload = json.loads(text)
         if not isinstance(payload, dict):
             raise ValueError("payload")
         version = payload.get("schema_version")
@@ -304,6 +339,8 @@ def parse_state(svg: str, size: int | None = None) -> State:
             )
         state = _parse_v2(payload) if version == 2 else _parse_v1(payload)
         validate_state(state)
+        if version == 2 and serialize_state(state) != text:
+            raise ValueError("not in the written form")  # repeated keys, other date spellings, added spaces
     except UnreadablePriorFileError:
         raise
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError, RecursionError, MetricsError) as error:

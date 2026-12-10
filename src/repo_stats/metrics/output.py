@@ -4,7 +4,7 @@ import os
 import secrets
 import sys
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
 from repo_stats.metrics.common import MetricsError
@@ -25,7 +25,7 @@ def resolve_output(output: str, workspace: Path) -> tuple[Path, str]:
     The path must be relative, have no ``..`` segment, contain no symlink below the workspace root and no component
     named ``.git`` (compared case-insensitively on the given and on the resolved path), and none of its resolved
     ancestors may be the workspace's ``.git`` directory itself (file identity, so case aliases are caught). Any other
-    string is a legal file name, one that looks like shell text included.
+    string is a legal file name, one that looks like shell text included. An existing target must be a regular file.
 
     Args:
         output: The ``output`` input.
@@ -35,7 +35,7 @@ def resolve_output(output: str, workspace: Path) -> tuple[Path, str]:
         The absolute target and its normalized workspace-relative POSIX path (the ``path`` step output).
 
     Raises:
-        MetricsError: If the path breaks a rule above.
+        MetricsError: If the path breaks a rule above, or the file system cannot examine it.
     """
     if not output or output.startswith("/") or os.path.isabs(output):
         msg = "output must be a relative path inside the workspace"
@@ -48,6 +48,17 @@ def resolve_output(output: str, workspace: Path) -> tuple[Path, str]:
         msg = "output must not point into git metadata"
         raise MetricsError(msg)
     relative = PurePosixPath(*parts)
+    try:
+        _check_on_disk(relative, workspace)
+    except OSError as error:  # a name the file system refuses, for example one that is too long
+        msg = f"output cannot be used ({type(error).__name__})"
+        raise MetricsError(msg) from error
+    return workspace / relative, relative.as_posix()
+
+
+def _check_on_disk(relative: PurePosixPath, workspace: Path) -> None:
+    """Apply the path rules that depend on what already exists in the workspace."""
+    parts = relative.parts
     _reject_symlinks(workspace.joinpath(*parts[:i]) for i in range(1, len(parts) + 1))
     target = Path(os.path.realpath(workspace / relative))
     if not target.is_relative_to(workspace) or target == workspace:
@@ -60,7 +71,9 @@ def resolve_output(output: str, workspace: Path) -> tuple[Path, str]:
     if target.is_dir():
         msg = "output is a directory"
         raise MetricsError(msg)
-    return workspace / relative, relative.as_posix()
+    if target.exists() and not target.is_file():  # reading a pipe would block the run
+        msg = "output exists and is not a regular file"
+        raise MetricsError(msg)
 
 
 def _reject_symlinks(candidates: Iterable[Path]) -> None:
@@ -84,8 +97,11 @@ def _reject_workspace_git(target: Path, workspace: Path) -> None:
             raise MetricsError(msg)
 
 
-def write_atomic(path: Path, text: str) -> None:
+def write_atomic(path: Path, text: str, before_replace: Callable[[], None] | None = None) -> None:
     """Write ``text`` to ``path`` atomically (temporary file beside it, then replace).
+
+    ``before_replace`` runs once the new content is on disk and before it takes the place of ``path``; when it raises,
+    ``path`` stays as it was.
 
     ``path`` is expected to come from :func:`resolve_output`, whose workspace root is already fully resolved, so no
     component of an acceptable ``path`` is a symbolic link. The no-symlink check is repeated here immediately before the
@@ -108,12 +124,15 @@ def write_atomic(path: Path, text: str) -> None:
             temporary = Path(handle.name)
             handle.write(text)
         temporary.chmod(0o644)
+        if before_replace is not None:
+            before_replace()
         os.replace(temporary, path)
     except OSError as error:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
         msg = f"could not write the output file ({type(error).__name__})"
         raise MetricsError(msg) from error
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)  # already gone after a successful replace
 
 
 def unchanged(path: Path, text: str) -> bool:
@@ -122,18 +141,6 @@ def unchanged(path: Path, text: str) -> bool:
         return path.read_bytes() == text.encode("utf-8")
     except OSError:
         return False
-
-
-def check_outputs_target(env: Mapping[str, str]) -> None:
-    """Prove the step outputs can be written, so a run that cannot report a change does not make one.
-
-    Examples:
-        >>> check_outputs_target({})
-
-    Raises:
-        MetricsError: If ``GITHUB_OUTPUT`` is set and cannot be opened for appending.
-    """
-    set_outputs(env, {})
 
 
 def set_outputs(env: Mapping[str, str], values: Mapping[str, str]) -> None:

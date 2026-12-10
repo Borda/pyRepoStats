@@ -2,6 +2,7 @@
 
 import json
 from datetime import date
+from unittest import mock
 
 import defusedxml.ElementTree as ET
 import pytest
@@ -21,6 +22,7 @@ from conftest import (
 )
 
 from repo_stats.metrics import main
+from repo_stats.metrics.common import MetricsError
 
 # 2026-11-18 is a Wednesday: the latest completed week is Mon 2026-11-09 to Sun 2026-11-15.
 WEEK1 = date(2026, 11, 9)
@@ -119,13 +121,14 @@ def test_used_by_retry_counts_exactly_two_requests(harness: Harness) -> None:
     assert harness.state().history[0].used_by == 12  # failed refresh keeps the recorded value
 
 
-def test_stars_failure_fails_and_leaves_file_unchanged(harness: Harness) -> None:
+def test_stars_failure_fails_and_leaves_file_unchanged(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
     harness.run()
     harness.outputs()
     before = harness.svg.read_bytes()
     harness.server.reply(f"/repos/{REPO}", Reply(500, b"x"))
     assert harness.run() == 1
+    assert "request failed with HTTP 500" in capsys.readouterr().err
     assert harness.svg.read_bytes() == before
     assert harness.outputs() == {}
 
@@ -217,11 +220,12 @@ def test_unpublished_period_warns_with_cause(harness: Harness) -> None:
     assert "stay null: PyPI Stats has published days only up to 2026-11-14" in harness.summary()
 
 
-def test_frequency_change_refuses_and_reset_discards(harness: Harness) -> None:
+def test_frequency_change_refuses_and_reset_discards(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
     harness.run()
     before = harness.svg.read_bytes()
     assert harness.run("--frequency=month") == 1
+    assert "frequency changed from week to month" in capsys.readouterr().err
     assert harness.svg.read_bytes() == before
     assert harness.run("--frequency=month", "--reset") == 0
     assert harness.state().frequency.value == "month"
@@ -241,17 +245,18 @@ def test_repository_rename_keeps_history_by_id(harness: Harness) -> None:
     harness.run()
     harness.server.reply(f"/repos/{REPO}", github_payload(120, name="acme/gadget"))
     harness.server.reply("/acme/gadget/network/dependents", dependents_page("7", "/acme/gadget/network/dependents"))
-    assert harness.run() == 0
+    assert harness.run(today="2026-11-25") == 0
     state = harness.state()
     assert state.repository == "acme/gadget"
-    assert len(state.history) == 1
+    assert [r.stars for r in state.history] == [100, 120]  # the week recorded under the old name is still there
 
 
-def test_different_repository_id_refuses(harness: Harness) -> None:
+def test_different_repository_id_refuses(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
     harness.run()
     harness.server.reply(f"/repos/{REPO}", github_payload(5, repo_id=999))
     assert harness.run() == 1
+    assert "the repository is a different one" in capsys.readouterr().err
 
 
 def created_payload(created_at: str | None) -> Reply:
@@ -309,11 +314,12 @@ def test_package_name_normalized(harness: Harness) -> None:
     assert harness.run("--package=acme.widget") == 0
 
 
-def test_package_change_with_downloads_refuses(harness: Harness) -> None:
+def test_package_change_with_downloads_refuses(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
     harness.run(f"--package={PACKAGE}")
     assert harness.run("--package=other") == 1
     assert harness.run() == 1
+    assert capsys.readouterr().err.count("package changed while recorded periods have downloads") == 2
 
 
 def test_package_typo_without_downloads_can_be_fixed(harness: Harness) -> None:
@@ -335,16 +341,39 @@ def test_retention_drops_oldest_and_reports_it(harness: Harness) -> None:
     assert "retention dropped 1" in harness.summary()
 
 
-def test_platform_check_refuses_other_api_unless_loopback_override(harness: Harness) -> None:
-    harness.script_ok()
+@mock.patch("repo_stats.metrics.run.update_state", autospec=True)  # keeps the real github.com out of reach
+def test_platform_check_refuses_other_api(
+    update_mock: mock.Mock, harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert harness.run(GITHUB_API_URL="https://ghe.example/api/v3", REPO_STATS_TEST_GITHUB_API_URL="") == 1
+    assert "only github.com is supported" in capsys.readouterr().err
+    update_mock.assert_not_called()
+
+
+def test_loopback_api_override_skips_platform_check(harness: Harness) -> None:
+    harness.script_ok()
     assert harness.run(GITHUB_API_URL="https://ghe.example/api/v3") == 0
 
 
 @pytest.mark.parametrize("url", ["http://example.com:80", "http://localhost:9", "http://127.0.0.1", "http://0.0.0.0:9"])
-def test_non_loopback_and_localhost_overrides_fail_before_any_request(harness: Harness, url: str) -> None:
+def test_non_loopback_and_localhost_overrides_fail_before_any_request(
+    harness: Harness, capsys: pytest.CaptureFixture[str], url: str
+) -> None:
     assert harness.run(REPO_STATS_TEST_PYPISTATS_URL=url) == 1
+    assert "REPO_STATS_TEST_PYPISTATS_URL must be http(s)://127.0.0.1:PORT" in capsys.readouterr().err
     assert harness.server.requests == []
+
+
+def test_failed_step_output_append_leaves_prior_svg(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+    harness.script_ok()
+    harness.run()
+    before = harness.svg.read_bytes()
+    failure = MetricsError("could not write the step outputs")
+    with mock.patch("repo_stats.metrics.run.set_outputs", autospec=True, side_effect=failure):
+        assert harness.run("--render-only", "--stars-color=#112233") == 1
+    assert "could not write the step outputs" in capsys.readouterr().err
+    assert harness.svg.read_bytes() == before
+    assert list(harness.svg.parent.iterdir()) == [harness.svg]  # no temporary file is left behind
 
 
 def test_token_sent_as_opaque_header_value(harness: Harness) -> None:
@@ -374,3 +403,12 @@ def test_state_json_is_valid_json_in_metadata(harness: Harness) -> None:
     root = ET.fromstring(harness.read_svg())
     metadata = next(e for e in root if e.tag.endswith("metadata"))
     assert json.loads(metadata.text)["schema_version"] == 2
+
+
+def test_period_older_than_latest_recorded_refused(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+    harness.script_ok()
+    assert harness.run(today="2026-11-25") == 0
+    before = harness.svg.read_bytes()
+    assert harness.run(today="2026-11-18") == 1
+    assert "is older than the latest recorded" in capsys.readouterr().err
+    assert harness.svg.read_bytes() == before

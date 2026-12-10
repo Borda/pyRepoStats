@@ -9,14 +9,18 @@ import pytest
 import repo_stats
 
 PACKAGE_DIR = Path(repo_stats.__file__).parent
-SCANNED = [PACKAGE_DIR / "__init__.py", PACKAGE_DIR / "__about__.py", *sorted((PACKAGE_DIR / "metrics").glob("*.py"))]
+SCANNED = [PACKAGE_DIR / "__init__.py", PACKAGE_DIR / "__about__.py", *sorted((PACKAGE_DIR / "metrics").rglob("*.py"))]
 _DYNAMIC_IMPORTS = {"import_module", "__import__"}
 
 
 def _allowed(module: str) -> bool:
-    """Tell whether an absolute module name may be imported on the metrics path."""
-    if module.split(".")[0] in sys.stdlib_module_names:
-        return True
+    """Tell whether an absolute module name may be imported on the metrics path.
+
+    ``importlib`` is refused although it is standard library: it can load anything this scan would not see.
+    """
+    root = module.split(".")[0]
+    if root in sys.stdlib_module_names:
+        return root != "importlib"
     return (
         module == "repo_stats.__about__" or module == "repo_stats.metrics" or module.startswith("repo_stats.metrics.")
     )
@@ -32,11 +36,10 @@ def scan_source(source: str, *, init_module: bool = False) -> list[str]:
             if node.level or not node.module or not _allowed(node.module):
                 violations.append(f"from {'.' * node.level}{node.module} import ...")
             violations += [f"dynamic import {a.name} imported" for a in node.names if a.name in _DYNAMIC_IMPORTS]
-        elif isinstance(node, ast.Call):
-            func = node.func
-            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        elif isinstance(node, ast.Name | ast.Attribute):  # any reference, so an alias cannot hide the call
+            name = node.attr if isinstance(node, ast.Attribute) else node.id
             if name in _DYNAMIC_IMPORTS:
-                violations.append(f"dynamic import {name}()")
+                violations.append(f"dynamic import {name}")
             if init_module and name == "print":
                 violations.append("print() in __init__")
     return violations
@@ -62,6 +65,8 @@ def test_metrics_path_imports_only_stdlib_and_itself(path: Path) -> None:
         "import importlib\nimportlib.import_module('pandas')",
         "__import__('pandas')",
         "from importlib import import_module as load\nload('pandas')",
+        "import importlib\nload = importlib.import_module\nload('pandas')",
+        "load = __import__\nload('pandas')",
     ],
 )
 def test_scan_flags_forbidden_imports(source: str) -> None:

@@ -5,6 +5,29 @@ from enum import StrEnum
 
 #: Largest absolute value any stored number may have; the reader rejects more and the writer never writes more.
 MAX_NUMBER = 10**15
+#: Color names the inputs accept besides hex values, with the value CSS gives each.
+NAMED_COLORS = {
+    "black": "#000000",
+    "white": "#ffffff",
+    "gray": "#808080",
+    "grey": "#808080",
+    "silver": "#c0c0c0",
+    "red": "#ff0000",
+    "crimson": "#dc143c",
+    "orange": "#ffa500",
+    "gold": "#ffd700",
+    "goldenrod": "#daa520",
+    "yellow": "#ffff00",
+    "green": "#008000",
+    "teal": "#008080",
+    "cyan": "#00ffff",
+    "blue": "#0000ff",
+    "navy": "#000080",
+    "purple": "#800080",
+    "magenta": "#ff00ff",
+    "pink": "#ffc0cb",
+    "brown": "#a52a2a",
+}
 
 
 class MetricsError(RuntimeError):

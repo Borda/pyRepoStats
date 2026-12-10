@@ -10,6 +10,8 @@ import pytest
 from conftest import POSIX_ONLY, Harness
 
 import repo_stats
+from repo_stats.metrics.common import Frequency
+from repo_stats.metrics.periods import is_period
 
 ACTION_PATH = Path(repo_stats.__file__).parent.parent.parent
 #: The launcher the action will use.
@@ -82,4 +84,8 @@ def test_actual_launch_is_isolated_and_stdlib_only(harness: Harness, tmp_path: P
 def test_launch_exits_nonzero_on_failure(harness: Harness, tmp_path: Path) -> None:
     done = launch(harness.env(REPO_STATS_OUTPUT="../x.svg"), cwd=tmp_path)
     assert done.returncode == 1
-    assert "error:" in done.stderr
+    assert "error: output must name a file (no trailing slash) and have no .. segment" in done.stderr
+
+
+def test_short_week_at_calendar_end_is_not_a_period() -> None:
+    assert not is_period(date(9999, 12, 27), date(9999, 12, 31), Frequency.WEEK)

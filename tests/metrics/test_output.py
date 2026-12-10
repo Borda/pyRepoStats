@@ -67,9 +67,11 @@ def test_write_atomic_onto_directory_raises_metrics_error_and_removes_temporary_
 @mock.patch("repo_stats.metrics.output.os.replace", autospec=True, side_effect=PermissionError("denied"))
 def test_write_atomic_failing_replace_removes_temporary_file(replace_mock: mock.Mock, tmp_path: Path) -> None:
     target = tmp_path / "out.svg"
+    target.write_text("old", encoding="utf-8")
     with pytest.raises(MetricsError, match=r"could not write the output file \(PermissionError\)"):
         write_atomic(target, "x")
-    assert list(tmp_path.iterdir()) == []
+    assert list(tmp_path.iterdir()) == [target]
+    assert target.read_text(encoding="utf-8") == "old"
 
 
 def test_write_atomic_parent_that_is_a_file_raises_metrics_error(tmp_path: Path) -> None:
@@ -166,3 +168,22 @@ def test_write_summary_unwritable_target_warns_without_raising_or_leaking_path(
     err = capsys.readouterr().err
     assert err.startswith("warning: could not write the step summary (")
     assert "secret-dir-name" not in err
+
+
+# ---- resolve_output and the file system ----------------------------------------------------------------------------
+
+
+@mock.patch.object(Path, "is_symlink", autospec=True, side_effect=OSError("name too long"))
+def test_resolve_output_reports_file_system_error(link_mock: mock.Mock, tmp_path: Path) -> None:
+    with pytest.raises(MetricsError, match=r"output cannot be used \(OSError\)"):
+        resolve_output("a.svg", tmp_path)
+
+
+@mock.patch("repo_stats.metrics.output.os.path.samefile", autospec=True, return_value=True)
+def test_resolve_output_rejects_other_name_of_git_directory(samefile_mock: mock.Mock, tmp_path: Path) -> None:
+    """A file system may reach the git directory through a name that does not spell it, as a Windows short name."""
+    workspace = workspace_root({"GITHUB_WORKSPACE": str(tmp_path)})
+    (workspace / ".git").mkdir()
+    (workspace / "GIT~1").mkdir()
+    with pytest.raises(MetricsError, match="git metadata"):
+        resolve_output("GIT~1/config", workspace)

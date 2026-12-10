@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from html import escape
 from unicodedata import east_asian_width
 
-from repo_stats.metrics.common import Metric, Theme
+from repo_stats.metrics.common import NAMED_COLORS, Metric, Theme
 from repo_stats.metrics.state import Record, State, state_element
 
 DEFAULT_COLORS = {Metric.STARS: "#b8860b", Metric.USED_BY: "#8315f9", Metric.DOWNLOADS: "#2a78d6"}
@@ -61,11 +61,13 @@ class Presentation:
 
 
 def format_count(value: int) -> str:
-    """Shorten a count for drawing with ``k`` and ``M``; digits are cut, never rounded up.
+    """Shorten a count for drawing with ``k``, ``M``, ``B`` and ``T``; digits are cut, never rounded up.
 
     Examples:
         >>> [format_count(n) for n in (209, 999, 1_000, 10_135, 99_960, 114_513, 999_600, 2_400_000)]
         ['209', '999', '1k', '10.1k', '99.9k', '114k', '999k', '2.4M']
+        >>> [format_count(n) for n in (3_250_000_000, 10**15)]
+        ['3.2B', '1000T']
     """
     if value < 1_000:
         return f"{value:,}"
@@ -73,7 +75,8 @@ def format_count(value: int) -> str:
         return f"{value // 100 / 10:.1f}".removesuffix(".0") + "k"
     if value < 1_000_000:
         return f"{value // 1_000}k"
-    return f"{value // 100_000 / 10:.1f}".removesuffix(".0") + "M"
+    unit, suffix = next(pair for pair in ((10**12, "T"), (10**9, "B"), (10**6, "M")) if value >= pair[0])
+    return f"{value // (unit // 10) / 10:.1f}".removesuffix(".0") + suffix
 
 
 def _follows(previous: Record, record: Record) -> bool:
@@ -135,15 +138,46 @@ def _description(state: State, latest: Record | None) -> str:
     return f"{state.repository}, {period} ending {latest.end.isoformat()}: " + ", ".join(parts) + "."
 
 
+def _luminance(color: str) -> float:
+    """Return the WCAG relative luminance of an opaque color name or ``#rgb`` / ``#rrggbb`` value.
+
+    Examples:
+        >>> _luminance("white"), _luminance("#000")
+        (1.0, 0.0)
+    """
+    digits = NAMED_COLORS.get(color, color).removeprefix("#")
+    if len(digits) == 3:
+        digits = "".join(digit * 2 for digit in digits)
+    shares = (int(digits[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    red, green, blue = (s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4 for s in shares)
+    return round(0.2126 * red + 0.7152 * green + 0.0722 * blue, 6)
+
+
+def _palette_on(background: str) -> dict[str, str]:
+    """Build the palette for a custom background: all text in black or white, whichever contrasts more.
+
+    One of the two always reaches a contrast of 4.5:1. Cards and gridlines come from the theme of the same tone.
+    """
+    shade = _luminance(background) + 0.05
+    on_dark = 1.05 / shade >= shade / 0.05
+    text = "#ffffff" if on_dark else "#000000"
+    base = _PALETTES["dark" if on_dark else "light"]
+    return {**base, "bg": background, **dict.fromkeys(("tx", "mu", "lg", "em"), text)}
+
+
 def _style(view: Presentation) -> list[str]:
-    """Return the ``<style>`` block for the theme (``auto`` follows ``prefers-color-scheme``)."""
+    """Return the ``<style>`` block for the theme (``auto`` follows ``prefers-color-scheme``).
+
+    An opaque ``background`` replaces the theme: the text colors then follow the background.
+    """
 
     def rules(palette: dict[str, str]) -> str:
         fills = "".join(f".{k}{{fill:{palette[k]}}}" for k in ("bg", "tx", "mu", "cd", "lg", "em"))
         return fills + f".gr{{stroke:{palette['gr']}}}.ax{{stroke:{palette['ax']}}}.ring{{stroke:{palette['bg']}}}"
 
-    base = _PALETTES["dark" if view.theme is Theme.DARK else "light"]
-    css = rules(base)
+    if view.background and view.background != "transparent":
+        return [f"  <style>{rules(_palette_on(view.background))}</style>"]
+    css = rules(_PALETTES["dark" if view.theme is Theme.DARK else "light"])
     if view.theme is Theme.AUTO:
         css += f"@media (prefers-color-scheme: dark){{{rules(_PALETTES['dark'])}}}"
     if view.background:
@@ -175,9 +209,29 @@ def _cards(items: Sequence[tuple[str, str, str]]) -> list[str]:
 
 
 def _title_width_em(title: str) -> float:
-    """Estimate the width of the bold title in em, generously, so the fitted font never overflows the image."""
-    wide = sum(c.isupper() or c in "mw@%&" or east_asian_width(c) in {"W", "F"} for c in title)
+    """Estimate the width of the bold title in em, generously for common text."""
+    wide = sum(c.isupper() or c in "mw@%&#+=<>~^" or east_asian_width(c) in {"W", "F"} for c in title)
     return 1.1 * wide + 0.65 * (len(title) - wide)
+
+
+def _title_fit(title: str) -> str:
+    """Return the size attributes of the title, with a fixed length whenever real glyphs could overflow the image.
+
+    The font of the viewer decides the real width, so a title that comes close to the edge is told its length and the
+    viewer squeezes the glyphs into it. Letters beyond ASCII may be far wider than the estimate.
+
+    Examples:
+        >>> _title_fit("widget weekly growth")
+        'font-size="30.0"'
+        >>> "textLength" in _title_fit("W" * 80)
+        True
+    """
+    estimate = _title_width_em(title)
+    size = min(30.0, 1088.0 / estimate)
+    width = size * estimate
+    slack = 1.15 if title.isascii() else 1.85
+    fit = f' textLength="{width:.0f}" lengthAdjust="spacingAndGlyphs"' if width * slack > 1088 else ""
+    return f'font-size="{size:.1f}"{fit}'
 
 
 def _header(state: State, view: Presentation, latest: Record | None) -> list[str]:
@@ -211,7 +265,6 @@ def _header(state: State, view: Presentation, latest: Record | None) -> list[str
     for metric in (Metric.STARS, Metric.DOWNLOADS, Metric.USED_BY):
         if metric in view.show:
             cards.append((*values[metric], colors[metric]))
-    size = min(30.0, 1088.0 / _title_width_em(title))
     return [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" '
@@ -221,7 +274,7 @@ def _header(state: State, view: Presentation, latest: Record | None) -> list[str
         f"  {state_element(state)}",
         *_style(view),
         '  <rect class="bg" width="1200" height="640" rx="18"/>',
-        f'  <text class="tx" x="56" y="58" font-family="{FONT}" font-size="{size:.1f}" font-weight="700">'
+        f'  <text class="tx" x="56" y="58" font-family="{FONT}" {_title_fit(title)} font-weight="700">'
         f"{escape(title)}</text>",
         f'  <text class="mu" x="56" y="86" font-family="{FONT}" font-size="15">{escape(subtitle)}</text>',
         f'  <g font-family="{FONT}">',
@@ -278,7 +331,8 @@ def _axes(scale: _Scale, view: Presentation, adjective: str) -> list[str]:
         fraction, y = step / 2, PLOT_BOTTOM - step / 2 * PLOT_HEIGHT
         if left:
             tick = round(scale.bar_min + fraction * (scale.bar_max - scale.bar_min))
-            lines.append(f'    <text x="88" y="{y + 5:.1f}" text-anchor="end">{tick:+,}</text>')
+            sign = "-" if tick < 0 else "+"
+            lines.append(f'    <text x="88" y="{y + 5:.1f}" text-anchor="end">{sign}{format_count(abs(tick))}</text>')
         if right:
             lines.append(
                 f'    <text x="1112" y="{y + 5:.1f}" text-anchor="start">'
@@ -448,7 +502,7 @@ def render_svg(state: State, view: Presentation) -> str:
         lines += _bars_and_line(display, changes, scale, view)
         lines += _labels(display, state)
     else:
-        lines += _axes(_Scale(0, 1, 1), view, adjective)
+        lines += _axes(_scale([], [], view), view, adjective)
         lines.append(
             f'  <text class="em" x="600" y="395" font-family="{FONT}" font-size="18" text-anchor="middle">'
             "Metrics will appear after the first scheduled update.</text>"

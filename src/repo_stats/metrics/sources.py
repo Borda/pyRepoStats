@@ -215,18 +215,16 @@ def _created_date(value: object) -> date | None:
         True
 
     Raises:
-        MetricsError: If the value is present but not an ISO 8601 timestamp.
+        MetricsError: If the value is present but not an ISO 8601 timestamp with a UTC date in the calendar range.
     """
     if value is None:
         return None
     try:
-        if not isinstance(value, str):
-            raise TypeError(type(value).__name__)
-        stamp = datetime.fromisoformat(value)
-    except (TypeError, ValueError) as error:
+        stamp = datetime.fromisoformat(value)  # type: ignore[arg-type]  # a non-string raises TypeError
+        return (stamp.astimezone(UTC) if stamp.tzinfo else stamp).date()
+    except (TypeError, ValueError, OverflowError) as error:  # the shift to UTC can leave years 1 to 9999
         msg = "GitHub repository created_at is not a timestamp"
         raise MetricsError(msg) from error
-    return (stamp.astimezone(UTC) if stamp.tzinfo else stamp).date()
 
 
 def fetch_repository(requester: Requester, endpoints: Endpoints, repository: str, token: str | None) -> RepositoryInfo:

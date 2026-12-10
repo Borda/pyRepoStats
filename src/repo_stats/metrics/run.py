@@ -9,7 +9,6 @@ from datetime import UTC, date, datetime, timedelta
 from repo_stats.metrics.common import MAX_NUMBER, MetricsError
 from repo_stats.metrics.inputs import Options, parse_options
 from repo_stats.metrics.output import (
-    check_outputs_target,
     resolve_output,
     set_outputs,
     unchanged,
@@ -316,7 +315,7 @@ def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
     workflow change.
 
     Raises:
-        MetricsError: On any refusal or failure; nothing is written in that case.
+        MetricsError: On any refusal or failure; the file at ``output`` stays as it was in that case.
     """
     target, relative = resolve_output(options.output, workspace_root(env))
     prior = read_prior_state(target)
@@ -332,11 +331,13 @@ def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
     periods = options.effective_periods(state.frequency)
     text = render_svg(state, replace(options.presentation, periods=periods))
     changed = not unchanged(target, text)
+    outputs = {"changed": str(changed).lower(), "path": relative}
     if changed:
         _check_readable_size(state, text)
-        check_outputs_target(env)
-        write_atomic(target, text)
-    set_outputs(env, {"changed": str(changed).lower(), "path": relative})
+        # the outputs are written before the file is replaced, so a run that cannot report a change does not make one
+        write_atomic(target, text, before_replace=lambda: set_outputs(env, outputs))
+    else:
+        set_outputs(env, outputs)
     write_summary(env, summary_lines(state, report, changed, render_only=options.render_only))
     return changed
 
@@ -360,4 +361,7 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None
         return 1
     except SystemExit as error:  # argparse exits by itself: 0 after --help, 2 on a bad argument
         return 1 if error.code else 0
+    except Exception as error:  # only the type is printed: a message or traceback may carry a path or a token
+        print(f"error: unexpected failure ({type(error).__name__})", file=sys.stderr)
+        return 1
     return 0
