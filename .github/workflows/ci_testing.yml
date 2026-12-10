@@ -23,6 +23,8 @@ jobs:
     env:
       # suppress showing figures as it may bail on server without display
       SHOW_FIGURE: 0
+      # non-GUI backend: the Tk one can fail to load Tcl on Windows runners
+      MPLBACKEND: Agg
     # Timeout: https://stackoverflow.com/a/59076067/4521646
     timeout-minutes: 15
 
@@ -77,6 +79,8 @@ jobs:
     env:
       # suppress showing figures as it may bail on server without display
       SHOW_FIGURE: 0
+      # non-GUI backend: the Tk one can fail to load Tcl on Windows runners
+      MPLBACKEND: Agg
     # Timeout: https://stackoverflow.com/a/59076067/4521646
     timeout-minutes: 15
     steps:
