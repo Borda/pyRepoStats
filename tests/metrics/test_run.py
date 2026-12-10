@@ -26,7 +26,7 @@ WEEK1 = date(2026, 11, 9)
 
 def state_of(harness: Harness):
     """Parse the written SVG as XML (it must be well-formed) and return its state."""
-    text = harness.svg.read_text()
+    text = harness.svg.read_text(encoding="utf-8")
     ET.fromstring(text)
     return parse_state(text)
 
@@ -140,13 +140,13 @@ def test_no_package_draws_dash_and_stores_null(harness: Harness) -> None:
     assert harness.run() == 0
     assert state_of(harness).history[0].downloads is None
     assert harness.server.count("/api/packages") == 0
-    assert "- stars 100, downloads —, used by 7\n" in (harness.workspace / "_summary.md").read_text()
+    assert "- stars 100, downloads —, used by 7\n" in (harness.workspace / "_summary.md").read_text(encoding="utf-8")
 
 
 def test_summary_groups_thousands_of_every_count(harness: Harness) -> None:
     harness.script_ok(stars=12_345, used_by="1,234")
     assert harness.run(f"--package={PACKAGE}") == 0
-    summary = (harness.workspace / "_summary.md").read_text()
+    summary = (harness.workspace / "_summary.md").read_text(encoding="utf-8")
     assert "- stars 12,345, downloads 70, used by 1,234\n" in summary
 
 
@@ -157,7 +157,7 @@ def test_render_only_changes_color_without_any_request(harness: Harness) -> None
     harness.server.requests.clear()
     assert harness.run("--render-only", "--stars-color=#112233", "--frequency=day", "--repository=a/b") == 0
     assert harness.server.requests == []
-    assert "#112233" in harness.svg.read_text()
+    assert "#112233" in harness.svg.read_text(encoding="utf-8")
     assert state_of(harness) == before
 
 
@@ -236,14 +236,13 @@ def test_v1_history_of_a_recreated_repository_is_refused_and_reset_replaces_it(h
     harness.server.reply(f"/repos/{REPO}", created_payload("2026-10-26T00:00:00Z"))  # after the first period ended
     before = v1_svg(REPO, PACKAGE, V1_WEEKS)
     assert adopt(harness, before) == 1
-    assert harness.svg.read_text() == before  # refused without reset, file untouched
+    assert harness.svg.read_text(encoding="utf-8") == before  # refused without reset, file untouched
     assert adopt(harness, before, "--reset") == 0
     state = state_of(harness)
     assert (state.schema, state.repository_id, len(state.history)) == (2, REPO_ID, 1)
-    assert (
-        "was created on 2026-10-26, after the first stored period ended"
-        in (harness.workspace / "_summary.md").read_text()
-    )
+    assert "was created on 2026-10-26, after the first stored period ended" in (
+        harness.workspace / "_summary.md"
+    ).read_text(encoding="utf-8")
 
 
 def test_package_added_later_recovers_from_package_since_only(harness: Harness) -> None:
@@ -288,7 +287,7 @@ def test_retention_drops_oldest_and_reports_it(harness: Harness) -> None:
         assert harness.run("--history-limit=2", today=today) == 0
     state = state_of(harness)
     assert [r.start for r in state.history] == [date(2026, 11, 16), date(2026, 11, 23)]
-    assert "retention dropped 1" in (harness.workspace / "_summary.md").read_text()
+    assert "retention dropped 1" in (harness.workspace / "_summary.md").read_text(encoding="utf-8")
 
 
 def test_periods_greater_than_history_limit_rejected(harness: Harness) -> None:
@@ -331,6 +330,6 @@ def test_outputs_unset_print_to_stderr_and_use_cwd(harness: Harness, monkeypatch
 def test_state_json_is_valid_json_in_metadata(harness: Harness) -> None:
     harness.script_ok()
     harness.run()
-    root = ET.fromstring(harness.svg.read_text())
+    root = ET.fromstring(harness.svg.read_text(encoding="utf-8"))
     metadata = next(e for e in root if e.tag.endswith("metadata"))
     assert json.loads(metadata.text)["schema_version"] == 2

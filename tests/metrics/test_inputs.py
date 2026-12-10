@@ -94,7 +94,7 @@ def test_output_path_is_normalized(harness: Harness) -> None:
 def test_hostile_title_is_escaped_and_svg_parses(harness: Harness) -> None:
     harness.script_ok()
     assert harness.run(f"--title={HOSTILE_TITLE}") == 0
-    text = harness.svg.read_text()
+    text = harness.svg.read_text(encoding="utf-8")
     root = ET.fromstring(text)
     assert "<script" not in text
     assert next(e for e in root if e.tag.endswith("title")).text == HOSTILE_TITLE
@@ -111,7 +111,7 @@ def test_invalid_colors_rejected(harness: Harness, color: str) -> None:
 def test_allowlisted_colors_accepted(harness: Harness, color: str) -> None:
     harness.script_ok()
     assert harness.run(f"--stars-color={color}", f"--background={color}") == 0
-    ET.fromstring(harness.svg.read_text())
+    ET.fromstring(harness.svg.read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("repository", ["owner/..", "./x", "a/b/c", "a b/c", "owner", "/x", "a/.", "ow ner/x", "ü/x"])
@@ -127,7 +127,7 @@ def test_render_only_needs_no_repository(harness: Harness) -> None:
     harness.server.requests.clear()
     assert harness.run("--render-only", "--stars-color=#112233", REPO_STATS_REPOSITORY="") == 0
     assert harness.server.requests == []
-    assert "#112233" in harness.svg.read_text()
+    assert "#112233" in harness.svg.read_text(encoding="utf-8")
 
 
 def test_repository_is_required_when_fetching(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
@@ -174,13 +174,13 @@ def test_periods_above_default_window_but_within_limit_accepted_and_render_only_
 def test_default_window_is_smaller_of_default_and_history_limit(harness: Harness) -> None:
     harness.script_ok()
     harness.run("--history-limit=1")
-    assert harness.svg.read_text().count('<text x="') > 0
+    assert harness.svg.read_text(encoding="utf-8").count('<text x="') > 0
 
 
 def test_show_hides_drawing_but_state_keeps_all_three(harness: Harness) -> None:
     harness.script_ok()
     assert harness.run(f"--package={PACKAGE}", "--show=downloads") == 0
-    text = harness.svg.read_text()
+    text = harness.svg.read_text(encoding="utf-8")
     assert "USED BY" not in text
     assert "GITHUB STARS" not in text
     assert "WEEKLY DOWNLOADS" in text
@@ -192,7 +192,7 @@ def test_theme_variants_embed_style_and_parse(harness: Harness) -> None:
     harness.script_ok()
     for theme, needle in (("light", "#ffffff"), ("dark", "#0d1117"), ("auto", "prefers-color-scheme: dark")):
         assert harness.run(f"--theme={theme}") == 0
-        text = harness.svg.read_text()
+        text = harness.svg.read_text(encoding="utf-8")
         ET.fromstring(text)
         assert needle in text
 
@@ -201,9 +201,9 @@ def test_inputs_come_from_environment_and_argv_wins(harness: Harness) -> None:
     harness.script_ok()
     assert harness.run(REPO_STATS_TITLE="From env", REPO_STATS_OUTPUT="env.svg") == 0
     assert harness.outputs()["path"] == "env.svg"
-    assert "From env" in (harness.workspace / "env.svg").read_text()
+    assert "From env" in (harness.workspace / "env.svg").read_text(encoding="utf-8")
     assert harness.run("--title=From argv", REPO_STATS_TITLE="From env", REPO_STATS_OUTPUT="env.svg") == 0
-    assert "From argv" in (harness.workspace / "env.svg").read_text()
+    assert "From argv" in (harness.workspace / "env.svg").read_text(encoding="utf-8")
 
 
 def test_nothing_is_executed_by_hostile_inputs(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:

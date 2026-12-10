@@ -140,7 +140,7 @@ class Harness:
         found: dict[str, str] = {}
         if not path.exists():
             return found
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
         index = 0
         while index < len(lines):
             name, _, delimiter = lines[index].partition("<<")

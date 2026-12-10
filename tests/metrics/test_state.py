@@ -162,14 +162,14 @@ def test_worst_case_history_renders_small_and_reads_back() -> None:
 def adopt(harness: Harness, svg: str, *argv: str, today: str = "2026-11-18") -> int:
     """Place a v1 file at ``output`` and run."""
     harness.svg.parent.mkdir(parents=True, exist_ok=True)
-    harness.svg.write_text(svg)
+    harness.svg.write_text(svg, encoding="utf-8")
     return harness.run(f"--package={PACKAGE}", *argv, today=today)
 
 
 def test_adoption_keeps_every_prior_record_except_recomputed_downloads(harness: Harness) -> None:
     harness.script_ok(stars=100, used_by="9", downloads_from=date(2026, 11, 2))
     assert adopt(harness, v1_svg(REPO, PACKAGE, V1_WEEKS)) == 0
-    state = parse_state(harness.svg.read_text())
+    state = parse_state(harness.svg.read_text(encoding="utf-8"))
     assert (state.schema, state.repository_id, state.repository, state.package_since) == (
         2,
         4242,
@@ -192,7 +192,7 @@ def test_adoption_via_rename_lookup_and_mismatch(harness: Harness) -> None:
     harness.server.reply("/repos/acme/old", github_payload(1, repo_id=555, name="acme/old"))
     before = v1_svg("acme/old", PACKAGE, V1_WEEKS)
     assert adopt(harness, before) == 1
-    assert harness.svg.read_text() == before
+    assert harness.svg.read_text(encoding="utf-8") == before
     harness.server.reply("/repos/acme/old", Reply(404, b"{}"))
     assert adopt(harness, before) == 1
 
@@ -202,39 +202,38 @@ def test_v1_repository_id_mismatch_is_replaced_by_reset_but_unresolvable_name_is
     harness.server.reply("/repos/acme/old", github_payload(1, repo_id=555, name="acme/old"))
     before = v1_svg("acme/old", PACKAGE, V1_WEEKS)
     assert adopt(harness, before) == 1
-    assert harness.svg.read_text() == before  # refused without reset, file untouched
+    assert harness.svg.read_text(encoding="utf-8") == before  # refused without reset, file untouched
     assert adopt(harness, before, "--reset") == 0
-    state = parse_state(harness.svg.read_text())
+    state = parse_state(harness.svg.read_text(encoding="utf-8"))
     assert (state.schema, state.repository_id, state.repository, len(state.history)) == (2, 4242, REPO, 1)
-    assert (
-        "reset discarded the history (the stored repository name belongs to a different repository)"
-        in (harness.workspace / "_summary.md").read_text()
-    )
+    assert "reset discarded the history (the stored repository name belongs to a different repository)" in (
+        harness.workspace / "_summary.md"
+    ).read_text(encoding="utf-8")
     harness.server.reply("/repos/acme/old", Reply(404, b"{}"))
     assert adopt(harness, before, "--reset") == 1  # an unresolvable name stays a hard refusal
-    assert harness.svg.read_text() == before
+    assert harness.svg.read_text(encoding="utf-8") == before
 
 
 def test_adoption_keeps_all_periods_above_limit_then_next_run_trims(harness: Harness) -> None:
     harness.script_ok(downloads_to=date(2026, 12, 1))
     assert adopt(harness, v1_svg(REPO, PACKAGE, V1_WEEKS), "--history-limit=2", "--periods=2") == 0
-    assert len(parse_state(harness.svg.read_text()).history) == 4
+    assert len(parse_state(harness.svg.read_text(encoding="utf-8")).history) == 4
     assert adopt_rerun(harness, "2026-11-18") == 4  # a rerun of the same period appends nothing and keeps all
     assert adopt_rerun(harness, "2026-11-25") == 2
-    assert "retention dropped 3" in (harness.workspace / "_summary.md").read_text()
+    assert "retention dropped 3" in (harness.workspace / "_summary.md").read_text(encoding="utf-8")
 
 
 def adopt_rerun(harness: Harness, today: str) -> int:
     """Run again on the written file and return the number of kept periods."""
     assert harness.run(f"--package={PACKAGE}", "--history-limit=2", "--periods=2", today=today) == 0
-    return len(parse_state(harness.svg.read_text()).history)
+    return len(parse_state(harness.svg.read_text(encoding="utf-8")).history)
 
 
 def test_empty_v1_history_adopts_and_sets_package_since(harness: Harness) -> None:
     harness.script_ok()
     assert parse_state(v1_svg(REPO, PACKAGE, [])).package_since is None
     assert adopt(harness, v1_svg(REPO, PACKAGE, [])) == 0
-    state = parse_state(harness.svg.read_text())
+    state = parse_state(harness.svg.read_text(encoding="utf-8"))
     assert state.package_since == date(2026, 11, 9)
     assert state.history[0].downloads == 70
 
@@ -242,16 +241,16 @@ def test_empty_v1_history_adopts_and_sets_package_since(harness: Harness) -> Non
 def test_v1_package_mismatch_refuses(harness: Harness) -> None:
     harness.script_ok()
     harness.svg.parent.mkdir(parents=True)
-    harness.svg.write_text(v1_svg(REPO, "another", V1_WEEKS))
+    harness.svg.write_text(v1_svg(REPO, "another", V1_WEEKS), encoding="utf-8")
     assert harness.run(f"--package={PACKAGE}") == 1
 
 
 def test_render_only_on_v1_keeps_state_and_layout(harness: Harness) -> None:
     harness.svg.parent.mkdir(parents=True)
     source = v1_svg(REPO, PACKAGE, V1_WEEKS)
-    harness.svg.write_text(source)
+    harness.svg.write_text(source, encoding="utf-8")
     assert harness.run("--render-only", "--stars-color=#123456") == 0
-    text = harness.svg.read_text()
+    text = harness.svg.read_text(encoding="utf-8")
     assert '"schema_version":1' in text
     assert "#123456" in text
     assert parse_state(text) == parse_state(source)
@@ -267,7 +266,7 @@ def test_large_v1_adoption_writes_small_enough_file(harness: Harness) -> None:
     assert adopt(harness, svg) == 0
     size = harness.svg.stat().st_size
     assert size < MAX_V2_BYTES
-    assert len(parse_state(harness.svg.read_text(), size).history) == 10_001
+    assert len(parse_state(harness.svg.read_text(encoding="utf-8"), size).history) == 10_001
 
 
 def test_render_only_on_v1_file_near_cap_refuses_rather_than_write_unreadable_file(harness: Harness) -> None:
@@ -276,9 +275,9 @@ def test_render_only_on_v1_file_near_cap_refuses_rather_than_write_unreadable_fi
     source = v1_svg(REPO, PACKAGE, weeks)
     assert MAX_V1_BYTES - 5_000 < len(source.encode()) <= MAX_V1_BYTES  # readable, but drawing pushes it over
     harness.svg.parent.mkdir(parents=True)
-    harness.svg.write_text(source)
+    harness.svg.write_text(source, encoding="utf-8")
     assert harness.run("--render-only", "--stars-color=#123456") == 1
-    assert harness.svg.read_text() == source  # the original file stays untouched
+    assert harness.svg.read_text(encoding="utf-8") == source  # the original file stays untouched
     assert harness.outputs() == {}
     assert harness.server.requests == []
 
@@ -287,7 +286,7 @@ def test_v1_above_cap_is_unreadable_prior_file(harness: Harness) -> None:
     harness.script_ok()
     svg = v1_svg(REPO, PACKAGE, V1_WEEKS)
     harness.svg.parent.mkdir(parents=True)
-    harness.svg.write_text(svg + " " * (MAX_V1_BYTES + 1))
+    harness.svg.write_text(svg + " " * (MAX_V1_BYTES + 1), encoding="utf-8")
     assert harness.run(f"--package={PACKAGE}", "--reset") == 1
 
 
@@ -295,9 +294,9 @@ def test_unreadable_prior_files_fail_even_with_reset(harness: Harness) -> None:
     harness.script_ok()
     harness.svg.parent.mkdir(parents=True)
     for content in ("<svg/>", '<metadata id="weekly-metrics-state">{</metadata>'):
-        harness.svg.write_text(content)
+        harness.svg.write_text(content, encoding="utf-8")
         assert harness.run("--reset") == 1
-        assert harness.svg.read_text() == content
+        assert harness.svg.read_text(encoding="utf-8") == content
 
 
 def test_package_field_payload_normalized_comparison(harness: Harness) -> None:
@@ -307,5 +306,5 @@ def test_package_field_payload_normalized_comparison(harness: Harness) -> None:
         pypistats_payload(date(2026, 6, 1), date(2026, 11, 17), package="Acme_Widget"),
     )
     assert harness.run("--package=ACME-widget") == 0
-    assert parse_state(harness.svg.read_text()).history[0].downloads == 70
+    assert parse_state(harness.svg.read_text(encoding="utf-8")).history[0].downloads == 70
     assert harness.server.count(DEPENDENTS_PATH) == 1

@@ -42,7 +42,12 @@ def scan_source(source: str, *, init_module: bool = False) -> list[str]:
 
 @pytest.mark.parametrize("path", SCANNED, ids=lambda p: p.name)
 def test_metrics_path_imports_only_stdlib_and_itself(path: Path) -> None:
-    assert scan_source(path.read_text(), init_module=path.name == "__init__.py" and path.parent == PACKAGE_DIR) == []
+    assert (
+        scan_source(
+            path.read_text(encoding="utf-8"), init_module=path.name == "__init__.py" and path.parent == PACKAGE_DIR
+        )
+        == []
+    )
 
 
 @pytest.mark.parametrize(

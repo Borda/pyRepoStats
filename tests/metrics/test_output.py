@@ -77,6 +77,26 @@ def test_write_atomic_parent_that_is_a_file_raises_metrics_error(tmp_path: Path)
         write_atomic(tmp_path / "blocker" / "out.svg", "x")
 
 
+@POSIX_ONLY
+def test_write_atomic_accepts_a_basename_at_the_name_limit(tmp_path: Path) -> None:
+    target = tmp_path / ("a" * 251 + ".svg")  # 255 bytes: the temporary name must not be built from it
+    write_atomic(target, "x")
+    assert target.read_bytes() == b"x"
+
+
+@POSIX_ONLY
+def test_write_atomic_refuses_a_directory_swapped_for_a_symlink_after_validation(tmp_path: Path) -> None:
+    workspace, elsewhere = tmp_path.resolve() / "workspace", tmp_path.resolve() / "elsewhere"
+    (workspace / "assets").mkdir(parents=True)
+    elsewhere.mkdir()
+    target, _ = resolve_output("assets/a.svg", workspace)
+    (workspace / "assets").rmdir()
+    (workspace / "assets").symlink_to(elsewhere, target_is_directory=True)
+    with pytest.raises(MetricsError, match="symbolic link"):
+        write_atomic(target, "x")
+    assert list(elsewhere.iterdir()) == []
+
+
 def test_resolve_output_rejects_existing_directory(tmp_path: Path) -> None:
     (tmp_path / "assets").mkdir()
     with pytest.raises(MetricsError, match="directory"):
@@ -134,7 +154,7 @@ def test_set_outputs_without_target_prints_to_stderr(
 
 def test_write_summary_appends_lines_with_trailing_newline(tmp_path: Path) -> None:
     target = tmp_path / "summary.md"
-    target.write_text("# earlier\n", encoding="utf-8")
+    target.write_bytes(b"# earlier\n")  # text mode would write CRLF on Windows and the bytes below are exact
     write_summary({"GITHUB_STEP_SUMMARY": str(target)}, ["- one", "- two · é"])
     write_summary({"GITHUB_STEP_SUMMARY": str(target)}, ["- three"])
     assert target.read_bytes() == "# earlier\n- one\n- two · é\n- three\n".encode()

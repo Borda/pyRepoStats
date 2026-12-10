@@ -33,7 +33,7 @@ def test_recorded_period_is_the_latest_completed_one(
 ) -> None:
     harness.script_ok()
     assert harness.run(f"--frequency={frequency}", today=today) == 0
-    (record,) = parse_state(harness.svg.read_text()).history
+    (record,) = parse_state(harness.svg.read_text(encoding="utf-8")).history
     assert (record.start, record.end) == expected
 
 
@@ -55,8 +55,8 @@ def test_actual_launch_is_isolated_and_stdlib_only(harness: Harness, tmp_path: P
     )
     shadow = tmp_path / "shadow"
     (shadow / "repo_stats").mkdir(parents=True)
-    (shadow / "repo_stats" / "__init__.py").write_text("raise SystemExit('shadow package imported')")
-    (shadow / "random.py").write_text("raise SystemExit('shadow stdlib module imported')")
+    (shadow / "repo_stats" / "__init__.py").write_text("raise SystemExit('shadow package imported')", encoding="utf-8")
+    (shadow / "random.py").write_text("raise SystemExit('shadow stdlib module imported')", encoding="utf-8")
     env = {**harness.env(), "REPO_STATS_ACTION_PATH": str(src.parent), "PYTHONPATH": str(shadow), "TZ": "UTC"}
     env["REPO_STATS_OUTPUT"] = "launched.svg"
     done = subprocess.run(
@@ -65,6 +65,7 @@ def test_actual_launch_is_isolated_and_stdlib_only(harness: Harness, tmp_path: P
         env={k: v for k, v in env.items() if k != "PATH"} | {"PATH": os.environ.get("PATH", "")},
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=60,
         check=False,
     )
@@ -82,7 +83,13 @@ def test_launch_exits_nonzero_on_failure(harness: Harness, tmp_path: Path) -> No
     )
     env = {**harness.env(), "REPO_STATS_ACTION_PATH": str(src.parent), "REPO_STATS_OUTPUT": "../x.svg"}
     done = subprocess.run(
-        [sys.executable, "-I", "-S", "-c", launcher], env=env, capture_output=True, text=True, timeout=60, check=False
+        [sys.executable, "-I", "-S", "-c", launcher],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
     )
     assert done.returncode == 1
     assert "error:" in done.stderr
