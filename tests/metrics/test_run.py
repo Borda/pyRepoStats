@@ -50,22 +50,24 @@ def test_identical_rerun_changes_nothing(harness: Harness) -> None:
 
 def test_rerun_keeps_first_star_reading_and_refreshes_used_by(harness: Harness) -> None:
     harness.script_ok(stars=100, used_by="7")
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     harness.script_ok(stars=150, used_by="9")
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     (record,) = harness.state().history
     assert (record.stars, record.used_by) == (100, 9)
 
 
 def test_next_period_adds_delta_and_gap_resets_baseline(harness: Harness) -> None:
     harness.script_ok(stars=100)
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     harness.script_ok(stars=130, downloads_to=date(2026, 11, 24))
-    harness.run(f"--package={PACKAGE}", today="2026-11-25")
+    assert harness.run(f"--package={PACKAGE}", today="2026-11-25") == 0
     first, second = harness.state().history
     assert (second.start, second.new_stars, second.stars) == (date(2026, 11, 16), 30, 130)
     harness.script_ok(stars=160, downloads_to=date(2026, 12, 15))
-    harness.run(f"--package={PACKAGE}", today="2026-12-16")  # week of 12-07 recorded: one week (11-30) is missing
+    assert (
+        harness.run(f"--package={PACKAGE}", today="2026-12-16") == 0
+    )  # week of 12-07 recorded: one week (11-30) is missing
     third = harness.state().history[-1]
     assert third.start == date(2026, 12, 7)
     assert third.new_stars is None
@@ -77,15 +79,15 @@ def test_downloads_failure_stores_null_and_later_run_recovers(harness: Harness) 
     assert harness.run(f"--package={PACKAGE}") == 0
     assert harness.state().history[0].downloads is None
     harness.script_ok()
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     assert harness.state().history[0].downloads == 70
 
 
 def test_failed_refresh_keeps_recorded_downloads(harness: Harness) -> None:
     harness.script_ok()
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     harness.server.reply(f"/api/packages/{PACKAGE}/overall", Reply(500, b"x"))
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     assert harness.state().history[0].downloads == 70
 
 
@@ -95,35 +97,35 @@ def test_zero_days_inside_coverage_count_as_zero_and_trailing_day_stays_null(har
     harness.server.reply(
         f"/api/packages/{PACKAGE}/overall", pypistats_payload(date(2026, 6, 1), date(2026, 11, 17), skip=skip)
     )
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     assert harness.state().history[0].downloads == 50
     harness.server.reply(f"/api/packages/{PACKAGE}/overall", pypistats_payload(date(2026, 6, 1), date(2026, 11, 14)))
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     assert harness.state().history[0].downloads == 50  # the response ends before the period: recorded value kept
 
 
 def test_leading_edge_period_is_not_a_partial_sum(harness: Harness) -> None:
     harness.script_ok(downloads_from=date(2026, 11, 11))
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     assert harness.state().history[0].downloads is None
 
 
 def test_used_by_retry_counts_exactly_two_requests(harness: Harness) -> None:
     harness.script_ok()
     harness.server.reply(DEPENDENTS_PATH, Reply(503, b"x"), dependents_page("12"))
-    harness.run()
+    assert harness.run() == 0
     assert harness.server.count(DEPENDENTS_PATH) == 2
     assert harness.state().history[0].used_by == 12
     harness.server.requests.clear()
     harness.server.reply(DEPENDENTS_PATH, Reply(503, b"x"))
-    harness.run()
+    assert harness.run() == 0
     assert harness.server.count(DEPENDENTS_PATH) == 2
     assert harness.state().history[0].used_by == 12  # failed refresh keeps the recorded value
 
 
 def test_stars_failure_fails_and_leaves_file_unchanged(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
-    harness.run()
+    assert harness.run() == 0
     harness.outputs()
     before = harness.svg.read_bytes()
     harness.server.reply(f"/repos/{REPO}", Reply(500, b"x"))
@@ -158,7 +160,7 @@ def test_render_only_changes_color_without_any_request(
     harness: Harness, argv: tuple[str, ...], env: dict[str, str]
 ) -> None:
     harness.script_ok()
-    harness.run()
+    assert harness.run() == 0
     before = harness.state()
     harness.server.requests.clear()
     assert harness.run("--render-only", "--stars-color=#112233", *argv, **env) == 0
@@ -180,7 +182,7 @@ def test_unusable_argument_combinations_leave_file_untouched(
     harness: Harness, capsys: pytest.CaptureFixture[str], argv: tuple[str, ...], message: str
 ) -> None:
     harness.script_ok()
-    harness.run()
+    assert harness.run() == 0
     before = harness.svg.read_bytes()
     harness.server.requests.clear()
     assert harness.run(*argv) == 1
@@ -222,7 +224,7 @@ def test_unpublished_period_warns_with_cause(harness: Harness) -> None:
 
 def test_frequency_change_refuses_and_reset_discards(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
-    harness.run()
+    assert harness.run() == 0
     before = harness.svg.read_bytes()
     assert harness.run("--frequency=month") == 1
     assert "frequency changed from week to month" in capsys.readouterr().err
@@ -233,16 +235,16 @@ def test_frequency_change_refuses_and_reset_discards(harness: Harness, capsys: p
 
 def test_reset_on_matching_series_keeps_history(harness: Harness) -> None:
     harness.script_ok()
-    harness.run()
+    assert harness.run() == 0
     harness.script_ok(downloads_to=date(2026, 11, 24))
-    harness.run(today="2026-11-25")
+    assert harness.run(today="2026-11-25") == 0
     assert harness.run("--reset", today="2026-11-25") == 0
     assert len(harness.state().history) == 2
 
 
 def test_repository_rename_keeps_history_by_id(harness: Harness) -> None:
     harness.script_ok()
-    harness.run()
+    assert harness.run() == 0
     harness.server.reply(f"/repos/{REPO}", github_payload(120, name="acme/gadget"))
     harness.server.reply("/acme/gadget/network/dependents", dependents_page("7", "/acme/gadget/network/dependents"))
     assert harness.run(today="2026-11-25") == 0
@@ -253,7 +255,7 @@ def test_repository_rename_keeps_history_by_id(harness: Harness) -> None:
 
 def test_different_repository_id_refuses(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
-    harness.run()
+    assert harness.run() == 0
     harness.server.reply(f"/repos/{REPO}", github_payload(5, repo_id=999))
     assert harness.run() == 1
     assert "the repository is a different one" in capsys.readouterr().err
@@ -298,9 +300,9 @@ def test_v1_history_of_a_recreated_repository_is_refused_and_reset_replaces_it(h
 
 def test_package_added_later_recovers_from_package_since_only(harness: Harness) -> None:
     harness.script_ok()
-    harness.run()  # week 11-09 without package
+    assert harness.run() == 0  # week 11-09 without package
     harness.script_ok(downloads_to=date(2026, 11, 24))
-    harness.run(f"--package={PACKAGE}", today="2026-11-25")
+    assert harness.run(f"--package={PACKAGE}", today="2026-11-25") == 0
     first, second = harness.state().history
     assert first.downloads is None
     assert second.downloads == 70
@@ -309,14 +311,14 @@ def test_package_added_later_recovers_from_package_since_only(harness: Harness) 
 
 def test_package_name_normalized(harness: Harness) -> None:
     harness.script_ok()
-    harness.run("--package=Acme_Widget")
+    assert harness.run("--package=Acme_Widget") == 0
     assert harness.state().package == PACKAGE
     assert harness.run("--package=acme.widget") == 0
 
 
 def test_package_change_with_downloads_refuses(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
-    harness.run(f"--package={PACKAGE}")
+    assert harness.run(f"--package={PACKAGE}") == 0
     assert harness.run("--package=other") == 1
     assert harness.run() == 1
     assert capsys.readouterr().err.count("package changed while recorded periods have downloads") == 2
@@ -324,7 +326,7 @@ def test_package_change_with_downloads_refuses(harness: Harness, capsys: pytest.
 
 def test_package_typo_without_downloads_can_be_fixed(harness: Harness) -> None:
     harness.script_ok()
-    harness.run("--package=typo")  # 404 from the fixture: downloads stay null
+    assert harness.run("--package=typo") == 0  # 404 from the fixture: downloads stay null
     assert harness.state().history[0].downloads is None
     assert harness.run(f"--package={PACKAGE}") == 0
     state = harness.state()
@@ -366,7 +368,7 @@ def test_non_loopback_and_localhost_overrides_fail_before_any_request(
 
 def test_failed_step_output_append_leaves_prior_svg(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
-    harness.run()
+    assert harness.run() == 0
     before = harness.svg.read_bytes()
     failure = MetricsError("could not write the step outputs")
     with mock.patch("repo_stats.metrics.run.set_outputs", autospec=True, side_effect=failure):
@@ -399,7 +401,7 @@ def test_outputs_unset_print_to_stderr_and_use_cwd(
 
 def test_state_json_is_valid_json_in_metadata(harness: Harness) -> None:
     harness.script_ok()
-    harness.run()
+    assert harness.run() == 0
     root = ET.fromstring(harness.read_svg())
     metadata = next(e for e in root if e.tag.endswith("metadata"))
     assert json.loads(metadata.text)["schema_version"] == 2

@@ -77,10 +77,14 @@ def test_v1_file_is_read_as_weekly_and_normalizes_package() -> None:
 @pytest.mark.parametrize(
     ("payload", "cause"),
     [
-        ('{"schema_version":2}&nbsp;', "unsupported reference"),
-        ('{"schema_version":2}&#1;', "unsupported reference"),
-        ('{"schema_version":2}]]>', "unsupported reference"),
+        ('{"schema_version":2}&quot;', "unsupported reference"),
+        ('{"schema_version":2}&#34;', "unsupported reference"),
+        ('{"schema_version":2}&nbsp;', "not well-formed XML"),
+        ('{"schema_version":2}&#1;', "not well-formed XML"),
+        ('{"schema_version":2}]]>', "not well-formed XML"),
         ('{"schema_version":2}<x/>', "exactly one plain"),
+        ('{"schema_version":2}<!-- x -->', "exactly one plain"),
+        ('<![CDATA[{"schema_version":2}]]>', "exactly one plain"),
         ("not json", "invalid"),
         ('{"schema_version":3,"history":[]}', "unknown schema_version"),
         ('{"schema_version":true}', "unknown schema_version"),
@@ -94,27 +98,58 @@ def test_unreadable_payloads_refused(payload: str, cause: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "document",
+    ("document", "cause"),
     [
-        pytest.param(f'<metadata id="weekly-metrics-state" x="1">{GOOD}</metadata>', id="extra-attribute"),
-        pytest.param("<svg/>", id="no-state-element"),
-        pytest.param(wrap(GOOD) * 2, id="two-state-elements"),
+        pytest.param(
+            f'<metadata id="weekly-metrics-state" x="1">{GOOD}</metadata>', "exactly one plain", id="extra-attribute"
+        ),
+        pytest.param("<svg/>", "exactly one plain", id="no-state-element"),
+        pytest.param(f"<svg>{wrap(GOOD) * 2}</svg>", "exactly one plain", id="two-state-elements"),
         # only three entity references are decoded, and the decoded name `o&r` is not a valid repository
-        pytest.param(wrap(GOOD.replace('"o/r"', '"o&amp;r"')), id="decoded-repository-invalid"),
+        pytest.param(wrap(GOOD.replace('"o/r"', '"o&amp;r"')), "payload is invalid", id="decoded-repository-invalid"),
     ],
 )
-def test_unreadable_documents_refused(document: str) -> None:
-    with pytest.raises(UnreadablePriorFileError):
+def test_unreadable_documents_refused(document: str, cause: str) -> None:
+    with pytest.raises(UnreadablePriorFileError, match=cause):
         parse_state(document)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        pytest.param(f"<svg><g a={wrap(GOOD)}/></svg>", id="inside-unterminated-tag"),
+        pytest.param(f"<svg a='{wrap(GOOD)}'/>", id="inside-attribute-value"),
+        pytest.param(f"<svg></svg>{wrap(GOOD)}", id="after-root-element"),
+        pytest.param(f"<svg>{wrap(GOOD)}", id="root-not-closed"),
+        pytest.param(f"<svg>{wrap(GOOD)}</g>", id="mismatched-end-tag"),
+        pytest.param(f"<svg>{wrap(GOOD)} & </svg>", id="bare-ampersand"),
+    ],
+)
+def test_state_in_document_that_is_not_xml_refused(document: str) -> None:
+    with pytest.raises(ET.ParseError):
+        ET.fromstring(document)  # the premise: an XML reader finds no element here
+    with pytest.raises(UnreadablePriorFileError, match="not well-formed XML"):
+        parse_state(document)
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        pytest.param("\ufeff<svg>", id="byte-order-mark"),
+        pytest.param("<svg><title>Wöchentlich ✓ 週</title>", id="multi-byte-text-before"),
+    ],
+)
+def test_state_is_found_at_its_byte_position(prefix: str) -> None:
+    assert parse_state(f"{prefix}{wrap(GOOD)}</svg>") == make_state()
 
 
 def test_number_above_bound_rejected_on_read_and_write() -> None:
     state = make_state(1)
     bad = replace(state, history=(replace(state.history[0], stars=MAX_NUMBER + 1),))
-    with pytest.raises(MetricsError):
+    with pytest.raises(MetricsError, match="stars must be an integer between"):
         serialize_state(bad)
     text = serialize_state(state).replace('"stars":10', f'"stars":{MAX_NUMBER + 1}')
-    with pytest.raises(UnreadablePriorFileError):
+    with pytest.raises(UnreadablePriorFileError, match=r"payload is invalid \(MetricsError\)"):
         parse_state(wrap(text))
 
 
@@ -275,7 +310,7 @@ _INVALID = "the state payload is invalid"
         pytest.param(f"<svg><!-- {wrap(GOOD)} --></svg>", ("--reset",), _NO_ELEMENT, id="state-only-in-comment"),
         pytest.param(f"<svg><![CDATA[{wrap(GOOD)}]]></svg>", ("--reset",), _NO_ELEMENT, id="state-only-in-cdata"),
         pytest.param(f"<svg><?x {wrap(GOOD)} ?></svg>", ("--reset",), _NO_ELEMENT, id="state-only-in-instruction"),
-        pytest.param(f"<svg a='{wrap(GOOD)}'/>", ("--reset",), _NO_ELEMENT, id="state-only-in-attribute"),
+        pytest.param(f"<svg></svg>{wrap(GOOD)}", ("--reset",), "not well-formed XML", id="state-after-root"),
         pytest.param(f"<!DOCTYPE svg><svg>{wrap(GOOD)}</svg>", ("--reset",), "declaration", id="doctype"),
         pytest.param(
             wrap(GOOD.replace('"schema_version":2', '"schema_version":2.0')),
@@ -426,6 +461,20 @@ def test_minimal_v1_payload_is_read() -> None:
 def test_v1_payload_outside_source_schema_refused(payload: dict) -> None:
     with pytest.raises(UnreadablePriorFileError, match="the state payload is invalid"):
         parse_state(wrap(json.dumps(payload)))
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(json.dumps(v1_payload())[:-1] + ', "history": []}', id="second-history"),
+        pytest.param(
+            json.dumps(v1_payload()).replace('"downloads": 1', '"downloads": 9, "downloads": 1'), id="inside-record"
+        ),
+    ],
+)
+def test_v1_payload_with_repeated_key_refused(payload: str) -> None:
+    with pytest.raises(UnreadablePriorFileError, match=r"payload is invalid \(ValueError\)"):
+        parse_state(wrap(payload))
 
 
 def test_file_above_largest_cap_refused_before_state_is_looked_for() -> None:

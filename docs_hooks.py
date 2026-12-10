@@ -12,10 +12,12 @@ def on_pre_page(page: Any, config: Any, **_: Any) -> Any:
     Examples:
         >>> from types import SimpleNamespace as Item
         >>> page = Item(file=Item(src_uri="contributing.md"), edit_url="")
-        >>> on_pre_page(page, Item(repo_url="https://github.com/o/r")).edit_url
-        'https://github.com/o/r/edit/main/.github/CONTRIBUTING.md'
+        >>> config = Item(repo_url="https://github.com/o/r", edit_uri="edit/dev/docs/")
+        >>> on_pre_page(page, config).edit_url
+        'https://github.com/o/r/edit/dev/.github/CONTRIBUTING.md'
     """
     source = _INCLUDED_PAGES.get(page.file.src_uri)
     if source:
-        page.edit_url = f"{config.repo_url.rstrip('/')}/edit/main/{source}"
+        branch_root = config.edit_uri.removesuffix("docs/")  # `edit_uri` points into the docs folder of a branch
+        page.edit_url = f"{config.repo_url.rstrip('/')}/{branch_root}{source}"
     return page

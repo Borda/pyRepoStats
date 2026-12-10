@@ -1,5 +1,6 @@
 """Output file writes, step outputs and the step summary: atomic replace, cleanup on failure, delimiter form."""
 
+import os
 import re
 from pathlib import Path
 from unittest import mock
@@ -97,6 +98,14 @@ def test_resolve_output_rejects_existing_directory(tmp_path: Path) -> None:
     (tmp_path / "assets").mkdir()
     with pytest.raises(MetricsError, match="directory"):
         resolve_output("assets", workspace_root({"GITHUB_WORKSPACE": str(tmp_path)}))
+
+
+@POSIX_ONLY
+def test_resolve_output_rejects_fifo(tmp_path: Path) -> None:
+    """Reading a FIFO blocks for ever, so it must be refused before any read."""
+    os.mkfifo(tmp_path / "pipe.svg")
+    with pytest.raises(MetricsError, match="not a regular file"):
+        resolve_output("pipe.svg", workspace_root({"GITHUB_WORKSPACE": str(tmp_path)}))
 
 
 # ---- set_outputs ---------------------------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
+from xml.parsers import expat
 
 from repo_stats.metrics.common import (
     Frequency,
@@ -21,17 +22,8 @@ STATE_ELEMENT_ID = "weekly-metrics-state"
 MAX_V2_BYTES = 4_000_000
 #: Reader cap of a v1 file (the source generator's own cap).
 MAX_V1_BYTES = 1_000_000
-#: One piece of markup, matched left to right, so text inside a comment, CDATA section, processing instruction or
-#: attribute value is never taken for an element. A piece left open runs to the end of the document.
-_MARKUP = re.compile(
-    r"<!--.*?(?:-->|\Z)"
-    r"|<!\[CDATA\[.*?(?:\]\]>|\Z)"
-    r"|<\?.*?(?:\?>|\Z)"
-    rf'|<metadata id="{STATE_ELEMENT_ID}">(?P<payload>[^<]*)</metadata>'
-    r"|(?P<declaration><!)"  # a DOCTYPE could define content of its own, and the writer never writes one
-    r"""|<(?:"[^"]*(?:"|\Z)|'[^']*(?:'|\Z)|[^'"<>]+)*+>?""",  # any other tag, quoted attribute values included
-    re.DOTALL,
-)
+#: Opening tag of the state element, byte for byte as the writer writes it.
+_STATE_TAG = f'<metadata id="{STATE_ELEMENT_ID}">'.encode()
 _BAD_REFERENCE = re.compile(r"&(?!(?:amp|lt|gt);)")
 _REFERENCE = re.compile(r"&(amp|lt|gt);")
 _UNESCAPE = {"amp": "&", "lt": "<", "gt": ">"}
@@ -289,22 +281,57 @@ def _parse_v1(payload: dict[str, object]) -> State:
 
 
 def _state_payloads(svg: str) -> list[str]:
-    """Return the payload of every state element that is an element of the document, not text inside other markup."""
-    found = []
-    for piece in _MARKUP.finditer(svg):
-        if piece["declaration"]:
-            raise UnreadablePriorFileError("the file holds a DOCTYPE or another declaration")
-        if piece["payload"] is not None:
-            found.append(piece["payload"])
+    """Return the text of every plain state element of a well-formed XML document.
+
+    The XML parser decides what is an element, so text inside a comment, CDATA section or processing instruction is
+    never taken for one. A plain element opens with exactly ``_STATE_TAG`` and holds no markup.
+
+    Raises:
+        UnreadablePriorFileError: If the document is not well-formed XML or has a DOCTYPE.
+    """
+    document = svg.encode()
+    opened: list[int] = []
+    found: list[str] = []
+    parser = expat.ParserCreate("utf-8")
+
+    def refuse_doctype(*_: object) -> None:
+        # a DOCTYPE could define content of its own, and the writer never writes one
+        raise UnreadablePriorFileError("the file holds a DOCTYPE declaration")
+
+    def start(*_: object) -> None:
+        opened.append(parser.CurrentByteIndex)
+
+    def end(_: str) -> None:
+        begin = opened.pop()
+        if document.startswith(_STATE_TAG, begin):
+            content = document[begin + len(_STATE_TAG) : parser.CurrentByteIndex]
+            if b"<" not in content:
+                found.append(content.decode())
+
+    parser.StartDoctypeDeclHandler = refuse_doctype
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    try:
+        parser.Parse(document, True)
+    except expat.ExpatError as error:
+        raise UnreadablePriorFileError(f"the file is not well-formed XML ({error})") from error
     return found
+
+
+def _unique_keys(members: list[tuple[str, object]]) -> dict[str, object]:
+    """Build a JSON object, refusing a repeated key: keeping only one of the values would drop data silently."""
+    result = dict(members)
+    if len(result) != len(members):
+        raise ValueError("repeated key")
+    return result
 
 
 def parse_state(svg: str, size: int | None = None) -> State:
     """Extract and validate the state of an SVG document.
 
-    Only the literal wrapper ``<metadata id="weekly-metrics-state">`` is read, and only the references ``&amp;``,
-    ``&lt;`` and ``&gt;`` are decoded, so a hand-edited payload cannot smuggle markup into a rewritten file. A schema
-    v2 payload must read exactly as ``serialize_state`` writes it.
+    The document must be well-formed XML. Only the literal wrapper ``<metadata id="weekly-metrics-state">`` is read,
+    and only the references ``&amp;``, ``&lt;`` and ``&gt;`` are decoded, so a hand-edited payload cannot smuggle
+    markup into a rewritten file. A schema v2 payload must read exactly as ``serialize_state`` writes it.
 
     Args:
         svg: Document text.
@@ -323,11 +350,11 @@ def parse_state(svg: str, size: int | None = None) -> State:
     if len(found) != 1:
         raise UnreadablePriorFileError("expected exactly one plain weekly-metrics-state metadata element")
     raw = found[0]
-    if "]]>" in raw or _BAD_REFERENCE.search(raw) or has_forbidden_char(raw):
-        raise UnreadablePriorFileError("the state payload holds markup, an unsupported reference or a bad character")
+    if _BAD_REFERENCE.search(raw) or has_forbidden_char(raw):
+        raise UnreadablePriorFileError("the state payload holds an unsupported reference or a bad character")
     try:
         text = _REFERENCE.sub(lambda m: _UNESCAPE[m.group(1)], raw)
-        payload = json.loads(text)
+        payload = json.loads(text, object_pairs_hook=_unique_keys)
         if not isinstance(payload, dict):
             raise ValueError("payload")
         version = payload.get("schema_version")
@@ -340,7 +367,7 @@ def parse_state(svg: str, size: int | None = None) -> State:
         state = _parse_v2(payload) if version == 2 else _parse_v1(payload)
         validate_state(state)
         if version == 2 and serialize_state(state) != text:
-            raise ValueError("not in the written form")  # repeated keys, other date spellings, added spaces
+            raise ValueError("not in the written form")  # other date spellings, added spaces
     except UnreadablePriorFileError:
         raise
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError, RecursionError, MetricsError) as error:

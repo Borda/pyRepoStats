@@ -1,6 +1,5 @@
 """Input validation, hostile values and rendering safety (every input is data, never shell text)."""
 
-import os
 from unittest import mock
 
 import defusedxml.ElementTree as ET
@@ -79,17 +78,10 @@ def test_symlinked_output_and_ancestor_rejected(
 
 
 @POSIX_ONLY
-def test_fifo_output_rejected_without_blocking(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
-    os.mkfifo(harness.workspace / "pipe.svg")
-    assert harness.run("--output=pipe.svg") == 1
-    assert "not a regular file" in capsys.readouterr().err
-
-
-@POSIX_ONLY
 def test_over_long_output_name_returns_failure(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     harness.script_ok()
     assert harness.run("--output=" + "a" * 300 + ".svg") == 1
-    assert "error:" in capsys.readouterr().err
+    assert "output cannot be used" in capsys.readouterr().err
 
 
 @mock.patch("repo_stats.metrics.run.render_svg", autospec=True, side_effect=RuntimeError("detail"))

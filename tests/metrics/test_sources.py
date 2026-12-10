@@ -244,11 +244,18 @@ def test_unfollowed_status_is_reported_with_its_code(server: FixtureServer, repl
     assert [path for path, _ in server.requests] == ["/r"]
 
 
-@pytest.mark.parametrize("location", ["http://[::1/x", "http://127.0.0.1:notaport/x", "http://127.0.0.1:99999/x"])
-def test_malformed_redirect_location_raises_metrics_error(server: FixtureServer, location: str) -> None:
-    """Depends on the sources.py fix that turns a URL-parse ValueError into MetricsError."""
+@pytest.mark.parametrize(
+    ("location", "cause"),
+    [
+        # `urllib` parses an unclosed bracket itself, before the redirect reaches the requester
+        pytest.param("http://[::1/x", r"request failed \(ValueError\)", id="unclosed-bracket"),
+        pytest.param("http://127.0.0.1:notaport/x", "redirect to an invalid URL", id="port-not-a-number"),
+        pytest.param("http://127.0.0.1:99999/x", "redirect to an invalid URL", id="port-out-of-range"),
+    ],
+)
+def test_malformed_redirect_location_raises_metrics_error(server: FixtureServer, location: str, cause: str) -> None:
     server.reply("/r", Reply(302, b"", {"Location": location}))
-    with pytest.raises(MetricsError):
+    with pytest.raises(MetricsError, match=cause):
         Requester(direct=True).get(f"{server.url}/r", {}, token="secret")
     assert [path for path, _ in server.requests] == ["/r"]
 
@@ -332,6 +339,7 @@ def test_used_by_http_failure_is_reported(
     sleep_mock: mock.Mock, server: FixtureServer, status: int, attempts: int
 ) -> None:
     server.reply(DEPENDENTS_PATH, Reply(status))
-    with pytest.raises(HttpStatusError):
+    with pytest.raises(HttpStatusError) as caught:
         fetch_used_by(Requester(direct=True), endpoints(server), REPO)
+    assert caught.value.code == status
     assert len(server.requests) == attempts

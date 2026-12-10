@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from html import escape
-from unicodedata import east_asian_width
+from unicodedata import normalize
 
 from repo_stats.metrics.common import NAMED_COLORS, Metric, Theme
 from repo_stats.metrics.state import Record, State, state_element
@@ -208,30 +208,23 @@ def _cards(items: Sequence[tuple[str, str, str]]) -> list[str]:
     return lines
 
 
-def _title_width_em(title: str) -> float:
-    """Estimate the width of the bold title in em, generously for common text."""
-    wide = sum(c.isupper() or c in "mw@%&#+=<>~^" or east_asian_width(c) in {"W", "F"} for c in title)
-    return 1.1 * wide + 0.65 * (len(title) - wide)
+def _glyph_width_em(char: str) -> float:
+    """Estimate the width of one bold glyph in em; a script other than Latin is taken as wide."""
+    base = normalize("NFD", char)[0]  # an accented letter is as wide as the letter under the accent
+    return 1.1 if not base.isascii() or base.isupper() or base in "mw@%&#+=<>~^" else 0.65
 
 
-def _title_fit(title: str) -> str:
-    """Return the size attributes of the title, with a fixed length whenever real glyphs could overflow the image.
+def _title_size(title: str) -> float:
+    """Pick the font size that keeps the bold title inside the image, without distorting its glyphs.
 
-    The font of the viewer decides the real width, so a title that comes close to the edge is told its length and the
-    viewer squeezes the glyphs into it. Letters beyond ASCII may be far wider than the estimate.
+    The font of the viewer decides the real width, so the estimate keeps a margin of 15 percent. A script with much
+    wider glyphs than that may still pass the right edge.
 
     Examples:
-        >>> _title_fit("widget weekly growth")
-        'font-size="30.0"'
-        >>> "textLength" in _title_fit("W" * 80)
-        True
+        >>> _title_size("widget weekly growth"), round(_title_size("W" * 80), 1)
+        (30.0, 10.8)
     """
-    estimate = _title_width_em(title)
-    size = min(30.0, 1088.0 / estimate)
-    width = size * estimate
-    slack = 1.15 if title.isascii() else 1.85
-    fit = f' textLength="{width:.0f}" lengthAdjust="spacingAndGlyphs"' if width * slack > 1088 else ""
-    return f'font-size="{size:.1f}"{fit}'
+    return min(30.0, 1088.0 / (1.15 * sum(map(_glyph_width_em, title))))
 
 
 def _header(state: State, view: Presentation, latest: Record | None) -> list[str]:
@@ -274,7 +267,7 @@ def _header(state: State, view: Presentation, latest: Record | None) -> list[str
         f"  {state_element(state)}",
         *_style(view),
         '  <rect class="bg" width="1200" height="640" rx="18"/>',
-        f'  <text class="tx" x="56" y="58" font-family="{FONT}" {_title_fit(title)} font-weight="700">'
+        f'  <text class="tx" x="56" y="58" font-family="{FONT}" font-size="{_title_size(title):.1f}" font-weight="700">'
         f"{escape(title)}</text>",
         f'  <text class="mu" x="56" y="86" font-family="{FONT}" font-size="15">{escape(subtitle)}</text>',
         f'  <g font-family="{FONT}">',
@@ -300,16 +293,34 @@ class _Scale:
         return PLOT_BOTTOM - (value / self.line_max) * PLOT_HEIGHT
 
 
+def _axis_range(low: int, high: int) -> tuple[int, int]:
+    """Widen ``low``..``high`` (zero included) so that no label of the three gridlines has to cut a digit.
+
+    The bottom, middle and top values are whole multiples of one power of ten and below a hundred of it, so each has
+    at most two significant digits, which ``format_count`` always shows.
+
+    Examples:
+        >>> _axis_range(0, 1198), _axis_range(-5, 1198), _axis_range(0, 3)
+        ((0, 1200), (-100, 1300), (0, 4))
+    """
+    unit = 10 ** max(len(str(max(-low, high))) - 2, 0)
+    while True:
+        bottom = low // unit * unit
+        step = max(-((bottom - high) // (2 * unit)), 1) * unit  # half the span, rounded up to the unit
+        top = bottom + 2 * step
+        if max(-bottom, top) < 100 * unit:
+            return bottom, top
+        unit *= 10
+
+
 def _scale(display: Sequence[Record], changes: Sequence[int | None], view: Presentation) -> _Scale:
     """Compute the axis ranges from the drawn values only."""
     values = [r.new_stars for r in display if Metric.STARS in view.show and r.new_stars is not None]
     values += [c for c in changes if Metric.USED_BY in view.show and c is not None]
-    low, high = min([0, *values]), max([0, *values])
+    bar_min, bar_max = _axis_range(min([0, *values]), max([0, *values]))
     downloads = [r.downloads for r in display if r.downloads is not None]
-    line_max = max([2, *downloads])
-    # an even span puts a whole number on the middle gridline, so each label is the value at its height
-    span = max(high - low, 2)
-    return _Scale(low, low + span + span % 2, line_max + line_max % 2)
+    _, line_max = _axis_range(0, max([0, *downloads]))
+    return _Scale(bar_min, bar_max, line_max)
 
 
 def _axes(scale: _Scale, view: Presentation, adjective: str) -> list[str]:
@@ -370,10 +381,11 @@ def _bars_and_line(
     zero_y = scale.bar_y(0)
 
     def bar(center: float, value: int, color: str) -> str:
-        top = scale.bar_y(value)
+        height = max(abs(zero_y - scale.bar_y(value)), 1.0)
+        top = zero_y if value < 0 else zero_y - height  # even the thinnest bar stays on the side of its sign
         return (
-            f'    <rect x="{center - width / 2:.1f}" y="{min(top, zero_y):.1f}" width="{width:.1f}" '
-            f'height="{max(abs(zero_y - top), 1.0):.1f}" rx="4" fill="{color}"/>'
+            f'    <rect x="{center - width / 2:.1f}" y="{top:.1f}" width="{width:.1f}" '
+            f'height="{height:.1f}" rx="4" fill="{color}"/>'
         )
 
     bars: list[str] = ['  <g id="bars">']

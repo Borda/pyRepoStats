@@ -102,13 +102,70 @@ def test_empty_history_labels_each_gridline_with_own_value(axis_x: str, labels: 
     assert axis_labels(State(2, Frequency.WEEK, 7, "acme/widget", None, None, ()), axis_x) == labels
 
 
-@pytest.mark.parametrize("glyph", ["W", "d", "0", "#", "œ", "ж"])
-def test_long_title_is_held_inside_image(glyph: str) -> None:
-    title = glyph * 80
+def parse_label(text: str) -> float:
+    """Read a tick label such as ``+1.3k`` back as a number."""
+    unit = {"k": 10**3, "M": 10**6, "B": 10**9, "T": 10**12}.get(text[-1], 1)
+    return round(float(text.rstrip("kMBT").replace(",", "")) * unit)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [1, 3, 7, 99, 101, 999, 1_001, 1_198, 5_555, 9_999, 54_321, 99_999, 123_456, 999_999, 7_654_321, 10**15 - 1],
+)
+def test_downloads_point_sits_at_height_its_labels_give(value: int) -> None:
+    bottom, middle, top = (parse_label(label) for label in axis_labels(one_week(value), "1112"))
+    assert (bottom, middle * 2) == (0, top)
+    point = ET.fromstring(render_svg(one_week(value), Presentation())).find(".//*[@class='ring']")
+    assert float(point.attrib["cy"]) == pytest.approx(530 - value / top * 290, abs=0.06)
+
+
+def weeks_changing_by(*changes: int) -> State:
+    """Build contiguous weeks whose new stars are ``changes``, after a first week without a change."""
+    stars, records = 10**14, []
+    for index, change in enumerate((0, *changes)):
+        start = date(2026, 8, 3) + timedelta(weeks=index)
+        stars += change
+        records.append(Record(start, start + timedelta(days=6), stars, change if index else None, None, None))
+    return State(2, Frequency.WEEK, 7, "acme/widget", None, None, tuple(records))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [(1_198,), (-5, 1_198), (1, 1_000), (-1, 999_999), (-7_654_321, -3), (-(10**14), 10**14), (0, 5)],
+)
+def test_bar_stands_on_zero_at_height_its_labels_give(changes: tuple[int, ...]) -> None:
+    root = ET.fromstring(render_svg(weeks_changing_by(*changes), Presentation(show=(Metric.STARS,))))
+    texts = root.iter("{http://www.w3.org/2000/svg}text")
+    bottom, middle, top = (parse_label(text.text) for text in texts if text.get("x") == "88")
+    assert middle * 2 == bottom + top
+    zero_y = 530 + bottom / (top - bottom) * 290
+    bars = root.find(".//*[@id='bars']")
+    for change, bar in zip(changes, bars, strict=True):
+        y, height = float(bar.attrib["y"]), float(bar.attrib["height"])
+        assert height == pytest.approx(max(abs(change) / (top - bottom) * 290, 1.0), abs=0.06)
+        # a gain (and no change) ends on the zero line from above, a loss starts on it
+        assert (y if change < 0 else y + height) == pytest.approx(zero_y, abs=0.11)
+
+
+def title_element(title: str):
+    """Return the drawn heading of a sample rendered with ``title``."""
     root = ET.fromstring(render_svg(sample_state(), Presentation(title=title)))
-    drawn = next(text for text in root.iter("{http://www.w3.org/2000/svg}text") if text.text == title)
-    assert float(drawn.attrib["textLength"]) <= 1088  # the renderer enforces the width, whatever the font
-    assert drawn.attrib["lengthAdjust"] == "spacingAndGlyphs"
+    return next(text for text in root.iter("{http://www.w3.org/2000/svg}text") if text.text == title)
+
+
+@pytest.mark.parametrize(
+    ("glyph", "advance_em"),  # advance in DejaVu Sans Bold, the first font the drawing names
+    [("W", 1.103), ("d", 0.716), ("0", 0.696), ("#", 0.838), ("œ", 1.094), ("ж", 0.995)],
+)
+def test_longest_title_fits_image_without_distortion(glyph: str, advance_em: float) -> None:
+    drawn = title_element(glyph * 80)
+    assert 56 + float(drawn.attrib["font-size"]) * advance_em * 80 <= 1200
+    assert "textLength" not in drawn.attrib
+
+
+def test_accented_title_is_as_large_as_plain_one() -> None:
+    plain, accented = "Wochentliches Wachstum von Borda/pyRepoStats", "Wöchentliches Wachstum von Borda/pyRepoStats"
+    assert title_element(accented).attrib["font-size"] == title_element(plain).attrib["font-size"]
 
 
 def style_of(view: Presentation) -> str:
