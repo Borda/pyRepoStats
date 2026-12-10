@@ -29,6 +29,8 @@ markdown_extensions:
   - toc:
       permalink: true
   - pymdownx.superfences
+  - pymdownx.snippets:
+      check_paths: true
 
 nav:
   - Home: index.md
