@@ -1,9 +1,9 @@
 """Drawing: deterministic output, valid XML for every presentation, no markup from any text value."""
 
-import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 from pathlib import Path
 
+import defusedxml.ElementTree as ET
 import pytest
 
 from repo_stats.metrics.common import Frequency, Metric, Theme
@@ -130,9 +130,12 @@ def test_axis_captions_use_the_themed_text_class_and_keep_user_colors_on_swatche
     assert all(e.get("class") == "lg" and e.get("fill") is None for e in captions)  # themed, never an inline fill
     swatches = {e.get("fill") for e in root.iter(f"{ns}rect") if e.get("y") == "211"}
     assert swatches == {"#112233", "#445566", "#778899"}
-    if theme is Theme.AUTO:
-        style = next(e for e in root.iter(f"{ns}style")).text or ""
-        assert ".lg{fill:" in style.split("@media")[1]  # the dark rule of the themed class is inside the media query
+
+
+def test_auto_theme_puts_dark_rule_of_themed_class_inside_media_query() -> None:
+    root = ET.fromstring(render_svg(sample_state(), Presentation(theme=Theme.AUTO)))
+    style = next(e for e in root.iter("{http://www.w3.org/2000/svg}style")).text or ""
+    assert ".lg{fill:" in style.split("@media")[1]
 
 
 def _tick_labels(text: str) -> list[str]:
@@ -149,9 +152,12 @@ def test_labels_are_thinned_for_many_periods_but_every_period_is_drawn() -> None
     assert text.count('class="ring"') == 199  # every period with downloads is still drawn (the sample lacks one)
 
 
-def test_default_windows_keep_every_label_unless_they_would_overlap() -> None:
-    assert len(_tick_labels(render_svg(sample_state(Frequency.WEEK, 12), Presentation()))) == 12
-    assert len(_tick_labels(render_svg(sample_state(Frequency.MONTH, 12), Presentation()))) == 12
+@pytest.mark.parametrize("frequency", [Frequency.WEEK, Frequency.MONTH])
+def test_default_windows_keep_every_label(frequency: Frequency) -> None:
+    assert len(_tick_labels(render_svg(sample_state(frequency, 12), Presentation()))) == 12
+
+
+def test_daily_labels_are_thinned_when_they_would_overlap() -> None:
     daily = _tick_labels(render_svg(sample_state(Frequency.DAY, 30), Presentation(periods=30)))
     assert daily[-1] == "Sep 1"  # two-digit-day labels are wider than the 33 px slot of 30 daily periods, so thinned
     assert len(daily) < 30

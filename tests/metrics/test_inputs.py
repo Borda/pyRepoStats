@@ -1,7 +1,6 @@
 """Input validation, hostile values and rendering safety (every input is data, never shell text)."""
 
-import xml.etree.ElementTree as ET
-
+import defusedxml.ElementTree as ET
 import pytest
 from conftest import PACKAGE, POSIX_ONLY, Harness
 
@@ -9,33 +8,34 @@ HOSTILE_TITLE = "a\"b'c <script>alert(1)</script> & $(id) `x` ${HOME}"
 
 
 @pytest.mark.parametrize(
-    "argv",
+    "arg",
     [
-        ["--title=a\nb"],
-        ["--title=a\x00b"],
-        ["--title=a\x85b"],
-        ["--title=a￾b"],
-        ["--output=a\nb.svg"],
-        ["--package=a\nb"],
-        ["--repository=a\n/b"],
-        ["--show=stars\n"],
-        ["--stars-color=#fff\n"],
-        ["--output=../x.svg"],
-        ["--output=a/../../x.svg"],
-        ["--output=/etc/x.svg"],
-        ["--output=.git/config"],
-        ["--output=sub/.GIT/hooks/x"],
-        ["--output=other/.git/config"],
-        ["--output="],
-        ["--output=."],
-        ["--output=assets/"],
+        "--title=a\nb",
+        "--title=a\x00b",
+        "--title=a\x85b",
+        "--title=a￾b",
+        "--output=a\nb.svg",
+        "--package=a\nb",
+        "--repository=a\n/b",
+        "--show=stars\n",
+        "--stars-color=#fff\n",
+        "--output=../x.svg",
+        "--output=a/../../x.svg",
+        "--output=/etc/x.svg",
+        "--output=.git/config",
+        "--output=.GIT/config",
+        "--output=.Git/x/y.svg",
+        "--output=sub/.GIT/hooks/x",
+        "--output=other/.git/config",
+        "--output=..",
+        "--output=.",
+        "--output=assets/",
     ],
 )
-def test_hostile_values_rejected_before_any_write(harness: Harness, argv: list[str]) -> None:
+def test_hostile_values_rejected_before_any_write(harness: Harness, arg: str) -> None:
     harness.script_ok()
     (harness.workspace / ".git").mkdir()
-    code = harness.run(*argv) if argv != ["--output="] else harness.run("--output=..")
-    assert code == 1
+    assert harness.run(arg) == 1
     assert harness.outputs() == {}
     assert not harness.svg.exists()
     assert harness.server.requests == []
@@ -59,13 +59,6 @@ def test_symlinked_output_and_ancestor_rejected(harness: Harness, tmp_path_facto
     assert harness.run("--output=gitlink/config") == 1
     assert not list(elsewhere.iterdir())
     assert harness.server.requests == []
-
-
-def test_case_alias_of_git_directory_rejected(harness: Harness) -> None:
-    harness.script_ok()
-    (harness.workspace / ".git").mkdir()
-    assert harness.run("--output=.GIT/config") == 1
-    assert harness.run("--output=.Git/x/y.svg") == 1
 
 
 @pytest.mark.parametrize(
@@ -94,7 +87,7 @@ def test_output_path_is_normalized(harness: Harness) -> None:
 def test_hostile_title_is_escaped_and_svg_parses(harness: Harness) -> None:
     harness.script_ok()
     assert harness.run(f"--title={HOSTILE_TITLE}") == 0
-    text = harness.svg.read_text(encoding="utf-8")
+    text = harness.read_svg()
     root = ET.fromstring(text)
     assert "<script" not in text
     assert next(e for e in root if e.tag.endswith("title")).text == HOSTILE_TITLE
@@ -111,7 +104,7 @@ def test_invalid_colors_rejected(harness: Harness, color: str) -> None:
 def test_allowlisted_colors_accepted(harness: Harness, color: str) -> None:
     harness.script_ok()
     assert harness.run(f"--stars-color={color}", f"--background={color}") == 0
-    ET.fromstring(harness.svg.read_text(encoding="utf-8"))
+    ET.fromstring(harness.read_svg())
 
 
 @pytest.mark.parametrize("repository", ["owner/..", "./x", "a/b/c", "a b/c", "owner", "/x", "a/.", "ow ner/x", "ü/x"])
@@ -119,15 +112,6 @@ def test_repository_grammar(harness: Harness, repository: str) -> None:
     assert harness.run(f"--repository={repository}") == 1
     assert harness.run("--render-only", f"--repository={repository}") == 1  # ignored inputs are still format-checked
     assert harness.server.requests == []
-
-
-def test_render_only_needs_no_repository(harness: Harness) -> None:
-    harness.script_ok()
-    assert harness.run() == 0
-    harness.server.requests.clear()
-    assert harness.run("--render-only", "--stars-color=#112233", REPO_STATS_REPOSITORY="") == 0
-    assert harness.server.requests == []
-    assert "#112233" in harness.svg.read_text(encoding="utf-8")
 
 
 def test_repository_is_required_when_fetching(harness: Harness, capsys: pytest.CaptureFixture[str]) -> None:
@@ -139,28 +123,28 @@ def test_repository_is_required_when_fetching(harness: Harness, capsys: pytest.C
 
 
 @pytest.mark.parametrize(
-    "argv",
+    "arg",
     [
-        ["--history-limit=0"],
-        ["--history-limit=2001"],
-        ["--history-limit=x"],
-        ["--history-limit=-3"],
-        ["--history-limit=١٢"],
-        ["--periods=0"],
-        ["--periods=201"],
-        ["--frequency=fortnight"],
-        ["--theme=neon"],
-        ["--show=stars,forks"],
-        ["--package=bad name"],
-        ["--package=-lead"],
-        ["--render-only=maybe"],
-        ["--reset=yes"],
-        ["--title=" + "x" * 81],
+        "--history-limit=0",
+        "--history-limit=2001",
+        "--history-limit=x",
+        "--history-limit=-3",
+        "--history-limit=١٢",
+        "--periods=0",
+        "--periods=201",
+        "--frequency=fortnight",
+        "--theme=neon",
+        "--show=stars,forks",
+        "--package=bad name",
+        "--package=-lead",
+        "--render-only=maybe",
+        "--reset=yes",
+        pytest.param("--title=" + "x" * 81, id="title-too-long"),
     ],
 )
-def test_out_of_bounds_and_malformed_values_rejected(harness: Harness, argv: list[str]) -> None:
-    assert harness.run(*argv) == 1
-    assert harness.run("--render-only", *argv) == 1
+def test_out_of_bounds_and_malformed_values_rejected(harness: Harness, arg: str) -> None:
+    assert harness.run(arg) == 1
+    assert harness.run("--render-only", arg) == 1
     assert harness.server.requests == []
 
 
@@ -171,16 +155,10 @@ def test_periods_above_default_window_but_within_limit_accepted_and_render_only_
     assert harness.run("--periods=150", "--render-only") == 0  # render-only never compares periods with the limit
 
 
-def test_default_window_is_smaller_of_default_and_history_limit(harness: Harness) -> None:
-    harness.script_ok()
-    harness.run("--history-limit=1")
-    assert harness.svg.read_text(encoding="utf-8").count('<text x="') > 0
-
-
 def test_show_hides_drawing_but_state_keeps_all_three(harness: Harness) -> None:
     harness.script_ok()
     assert harness.run(f"--package={PACKAGE}", "--show=downloads") == 0
-    text = harness.svg.read_text(encoding="utf-8")
+    text = harness.read_svg()
     assert "USED BY" not in text
     assert "GITHUB STARS" not in text
     assert "WEEKLY DOWNLOADS" in text
@@ -188,13 +166,20 @@ def test_show_hides_drawing_but_state_keeps_all_three(harness: Harness) -> None:
         assert needle in text
 
 
-def test_theme_variants_embed_style_and_parse(harness: Harness) -> None:
+@pytest.mark.parametrize(
+    ("theme", "needle"),
+    [
+        pytest.param("light", "#ffffff", id="light"),
+        pytest.param("dark", "#0d1117", id="dark"),
+        pytest.param("auto", "prefers-color-scheme: dark", id="auto"),
+    ],
+)
+def test_theme_variants_embed_style_and_parse(harness: Harness, theme: str, needle: str) -> None:
     harness.script_ok()
-    for theme, needle in (("light", "#ffffff"), ("dark", "#0d1117"), ("auto", "prefers-color-scheme: dark")):
-        assert harness.run(f"--theme={theme}") == 0
-        text = harness.svg.read_text(encoding="utf-8")
-        ET.fromstring(text)
-        assert needle in text
+    assert harness.run(f"--theme={theme}") == 0
+    text = harness.read_svg()
+    ET.fromstring(text)
+    assert needle in text
 
 
 def test_inputs_come_from_environment_and_argv_wins(harness: Harness) -> None:

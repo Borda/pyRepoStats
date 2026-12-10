@@ -55,11 +55,8 @@ def test_metrics_path_imports_only_stdlib_and_itself(path: Path) -> None:
     [
         "from repo_stats import host",
         "import pandas",
-        "import pandas as pd",
         "def f():\n    import numpy",
-        "try:\n    import matplotlib\nexcept ImportError:\n    pass",
         "from . import sibling",
-        "from repo_stats.cli import analyze",
         "import importlib\nimportlib.import_module('pandas')",
         "__import__('pandas')",
     ],

@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from conftest import POSIX_ONLY
@@ -24,8 +25,17 @@ def entries(text: str) -> list[tuple[str, str, str]]:
 # ---- write_atomic --------------------------------------------------------------------------------------------------
 
 
-def test_write_atomic_writes_exact_utf8_text_with_lf_newlines(tmp_path: Path) -> None:
-    target = tmp_path / "out.svg"
+@pytest.mark.parametrize(
+    "name",
+    [
+        "out.svg",
+        "assets/deep/out.svg",  # missing parent directories are created
+        # 255 bytes: the temporary name must not be built from it
+        pytest.param("a" * 251 + ".svg", marks=POSIX_ONLY, id="basename-at-name-limit"),
+    ],
+)
+def test_write_atomic_writes_exact_utf8_text_with_lf_newlines(tmp_path: Path, name: str) -> None:
+    target = tmp_path / name
     write_atomic(target, "a\nb · c – d\n")
     assert target.read_bytes() == "a\nb · c – d\n".encode()
 
@@ -36,12 +46,6 @@ def test_write_atomic_replaces_existing_file_and_leaves_no_temporary_file(tmp_pa
     write_atomic(target, "new")
     assert target.read_text(encoding="utf-8") == "new"
     assert list(tmp_path.iterdir()) == [target]
-
-
-def test_write_atomic_creates_missing_parent_directories(tmp_path: Path) -> None:
-    target = tmp_path / "assets" / "deep" / "out.svg"
-    write_atomic(target, "x")
-    assert target.read_text(encoding="utf-8") == "x"
 
 
 @POSIX_ONLY
@@ -60,11 +64,8 @@ def test_write_atomic_onto_directory_raises_metrics_error_and_removes_temporary_
     assert list(target.iterdir()) == []
 
 
-def test_write_atomic_failing_replace_removes_temporary_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(*_: object) -> None:
-        raise PermissionError("denied")
-
-    monkeypatch.setattr("repo_stats.metrics.output.os.replace", refuse)
+@mock.patch("repo_stats.metrics.output.os.replace", autospec=True, side_effect=PermissionError("denied"))
+def test_write_atomic_failing_replace_removes_temporary_file(replace_mock: mock.Mock, tmp_path: Path) -> None:
     target = tmp_path / "out.svg"
     with pytest.raises(MetricsError, match=r"could not write the output file \(PermissionError\)"):
         write_atomic(target, "x")
@@ -75,13 +76,6 @@ def test_write_atomic_parent_that_is_a_file_raises_metrics_error(tmp_path: Path)
     (tmp_path / "blocker").write_text("file", encoding="utf-8")
     with pytest.raises(MetricsError, match="could not write the output file"):
         write_atomic(tmp_path / "blocker" / "out.svg", "x")
-
-
-@POSIX_ONLY
-def test_write_atomic_accepts_a_basename_at_the_name_limit(tmp_path: Path) -> None:
-    target = tmp_path / ("a" * 251 + ".svg")  # 255 bytes: the temporary name must not be built from it
-    write_atomic(target, "x")
-    assert target.read_bytes() == b"x"
 
 
 @POSIX_ONLY
@@ -122,19 +116,14 @@ def test_set_outputs_appends_delimiter_form_with_random_delimiters(tmp_path: Pat
     assert len({delimiter for _, delimiter, _ in found}) == 3
 
 
-def test_set_outputs_keeps_a_multi_line_value_inside_its_delimiter(tmp_path: Path) -> None:
+@pytest.mark.parametrize("value", [pytest.param("a\nb=c\nEOF", id="multi-line"), pytest.param("é·–.svg", id="utf8")])
+def test_set_outputs_keeps_value_inside_its_delimiter_as_utf8_with_lf_only(tmp_path: Path, value: str) -> None:
     target = tmp_path / "gh_output"
-    set_outputs({"GITHUB_OUTPUT": str(target)}, {"path": "a\nb=c\nEOF"})
-    ((name, _, value),) = entries(target.read_text(encoding="utf-8"))
-    assert (name, value) == ("path", "a\nb=c\nEOF")
-
-
-def test_set_outputs_writes_utf8_and_lf_only(tmp_path: Path) -> None:
-    target = tmp_path / "gh_output"
-    set_outputs({"GITHUB_OUTPUT": str(target)}, {"path": "é·–.svg"})
+    set_outputs({"GITHUB_OUTPUT": str(target)}, {"path": value})
     raw = target.read_bytes()
     assert b"\r" not in raw
-    assert "é·–.svg".encode() in raw
+    ((name, _, found),) = entries(raw.decode("utf-8"))
+    assert (name, found) == ("path", value)
 
 
 @pytest.mark.parametrize("env", [{}, {"GITHUB_OUTPUT": ""}])

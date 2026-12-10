@@ -4,9 +4,22 @@ import contextlib
 import json
 from collections.abc import Iterator
 from datetime import date
+from unittest import mock
 
 import pytest
-from conftest import DEPENDENTS_PATH, PACKAGE, REPO, FixtureServer, Harness, Reply, github_payload, pypistats_payload
+from conftest import (
+    DEPENDENTS_PATH,
+    PACKAGE,
+    REPO,
+    V1_WEEKS,
+    FixtureServer,
+    Harness,
+    Reply,
+    adopt,
+    github_payload,
+    pypistats_payload,
+    v1_svg,
+)
 
 from repo_stats.metrics.common import MAX_NUMBER, MetricsError
 from repo_stats.metrics.sources import (
@@ -17,8 +30,8 @@ from repo_stats.metrics.sources import (
     fetch_daily_downloads,
     fetch_repository,
     parse_used_by,
+    resolve_endpoints,
 )
-from repo_stats.metrics.sources import resolve_endpoints as _resolve
 
 
 @pytest.fixture
@@ -31,7 +44,7 @@ def other() -> Iterator[FixtureServer]:
 
 def endpoints(server: FixtureServer) -> Endpoints:
     """Endpoints that all point at one fixture server."""
-    return _resolve(
+    return resolve_endpoints(
         {
             "REPO_STATS_TEST_GITHUB_API_URL": server.url,
             "REPO_STATS_TEST_PYPISTATS_URL": server.url,
@@ -68,25 +81,28 @@ def test_used_by_strict_single_label(html: str) -> None:
         parse_used_by(html, DEPENDENTS_PATH)
 
 
-def test_repository_payload_validation(server: FixtureServer) -> None:
-    ep, req = endpoints(server), Requester(direct=True)
+def test_repository_payload_is_read(server: FixtureServer) -> None:
     server.reply(f"/repos/{REPO}", github_payload(5))
-    info = fetch_repository(req, ep, REPO, None)
+    info = fetch_repository(Requester(direct=True), endpoints(server), REPO, None)
     assert (info.id, info.full_name, info.stars) == (4242, REPO, 5)
-    for body in (
-        {"id": 0, "full_name": REPO, "stargazers_count": 1},
-        {"id": 1, "full_name": "bad name", "stargazers_count": 1},
-        {"id": 1, "full_name": REPO, "stargazers_count": True},
-        {"id": 1, "full_name": REPO, "stargazers_count": -1},
-        {"id": 1, "full_name": REPO, "stargazers_count": MAX_NUMBER + 1},
-        {"id": 1, "full_name": REPO},
-    ):
-        server.reply(f"/repos/{REPO}", Reply(body=json.dumps(body)))
-        with pytest.raises(MetricsError):
-            fetch_repository(req, ep, REPO, None)
-    server.reply(f"/repos/{REPO}", Reply(body="[1]"))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"id": 0, "full_name": REPO, "stargazers_count": 1}, id="zero-id"),
+        pytest.param({"id": 1, "full_name": "bad name", "stargazers_count": 1}, id="bad-name"),
+        pytest.param({"id": 1, "full_name": REPO, "stargazers_count": True}, id="bool-stars"),
+        pytest.param({"id": 1, "full_name": REPO, "stargazers_count": -1}, id="negative-stars"),
+        pytest.param({"id": 1, "full_name": REPO, "stargazers_count": MAX_NUMBER + 1}, id="stars-above-bound"),
+        pytest.param({"id": 1, "full_name": REPO}, id="no-stars"),
+        pytest.param([1], id="not-an-object"),
+    ],
+)
+def test_invalid_repository_payload_rejected(server: FixtureServer, body: object) -> None:
+    server.reply(f"/repos/{REPO}", Reply(body=json.dumps(body)))
     with pytest.raises(MetricsError):
-        fetch_repository(req, ep, REPO, None)
+        fetch_repository(Requester(direct=True), endpoints(server), REPO, None)
 
 
 def rows(*items: dict, package: str = PACKAGE, kind: str = "overall_downloads") -> Reply:
@@ -102,17 +118,19 @@ def row(day: str = "2026-11-01", downloads: object = 1, category: str = "without
 @pytest.mark.parametrize(
     "reply",
     [
-        rows(row(), row(), package=PACKAGE),
-        rows(row(category="with_mirrors")),
-        rows(row(downloads=True)),
-        rows(row(downloads=-1)),
-        rows(row(downloads=MAX_NUMBER + 1)),
-        rows(row(day="not-a-date")),
-        rows(row(), package="someone-else"),
-        rows(row(), kind="recent_downloads"),
-        Reply(body=json.dumps({"package": PACKAGE, "type": "overall_downloads", "data": "x"})),
-        Reply(404, b"404"),
-        Reply(body="404"),
+        pytest.param(rows(row(), row()), id="duplicate-day"),
+        pytest.param(rows(row(category="with_mirrors")), id="with-mirrors"),
+        pytest.param(rows(row(downloads=True)), id="bool-downloads"),
+        pytest.param(rows(row(downloads=-1)), id="negative-downloads"),
+        pytest.param(rows(row(downloads=MAX_NUMBER + 1)), id="downloads-above-bound"),
+        pytest.param(rows(row(day="not-a-date")), id="bad-date"),
+        pytest.param(rows(row(), package="someone-else"), id="other-package"),
+        pytest.param(rows(row(), kind="recent_downloads"), id="other-type"),
+        pytest.param(
+            Reply(body=json.dumps({"package": PACKAGE, "type": "overall_downloads", "data": "x"})), id="data-not-list"
+        ),
+        pytest.param(Reply(404, b"404"), id="not-found"),
+        pytest.param(Reply(body="404"), id="body-not-object"),
     ],
 )
 def test_pypistats_invalid_payloads_rejected(server: FixtureServer, reply: Reply) -> None:
@@ -132,8 +150,8 @@ def test_pypistats_valid_rows_keep_zero_gap_semantics(server: FixtureServer) -> 
     assert data.total(date(2026, 10, 31), date(2026, 11, 7)) is None
 
 
-def test_response_size_is_bounded(server: FixtureServer, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("repo_stats.metrics.sources.MAX_RESPONSE_BYTES", 100)
+@mock.patch("repo_stats.metrics.sources.MAX_RESPONSE_BYTES", 100)
+def test_response_size_is_bounded(server: FixtureServer) -> None:
     server.reply("/big", Reply(body=b"x" * 101))
     with pytest.raises(MetricsError, match="exceeds"):
         Requester(direct=True).get(f"{server.url}/big", {})
@@ -152,14 +170,14 @@ def test_cross_origin_redirect_is_refused_and_token_never_reaches_it(
     assert other.requests == []
 
 
-def test_same_port_other_loopback_host_and_other_scheme_are_other_origins(server: FixtureServer) -> None:
-    port = server.httpd.server_address[1]
-    for location in (f"http://[::1]:{port}/x", f"https://127.0.0.1:{port}/x", f"http://127.0.0.2:{port}/x"):
-        server.reply("/r", Reply(302, b"", {"Location": location}))
-        server.requests.clear()
-        with pytest.raises(MetricsError, match="another origin"):
-            Requester(direct=True).get(f"{server.url}/r", {}, token="secret")
-        assert [path for path, _ in server.requests] == ["/r"]
+@pytest.mark.parametrize(
+    "location", ["http://[::1]:{port}/x", "https://127.0.0.1:{port}/x", "http://127.0.0.2:{port}/x"]
+)
+def test_same_port_other_loopback_host_and_other_scheme_are_other_origins(server: FixtureServer, location: str) -> None:
+    server.reply("/r", Reply(302, b"", {"Location": location.format(port=server.httpd.server_address[1])}))
+    with pytest.raises(MetricsError, match="another origin"):
+        Requester(direct=True).get(f"{server.url}/r", {}, token="secret")
+    assert [path for path, _ in server.requests] == ["/r"]
 
 
 def test_same_origin_redirect_is_followed_with_a_fresh_token_per_hop(server: FixtureServer) -> None:
@@ -169,48 +187,44 @@ def test_same_origin_redirect_is_followed_with_a_fresh_token_per_hop(server: Fix
     assert [h.get("authorization") for _, h in server.requests] == ["Bearer secret", "Bearer secret"]
 
 
-def test_redirect_loop_fails_at_hop_limit(server: FixtureServer) -> None:
-    server.reply("/loop", Reply(302, b"", {"Location": "/loop"}))
-    with pytest.raises(MetricsError, match="too many redirects"):
-        Requester(direct=True).get(f"{server.url}/loop", {})
-    assert len(server.requests) == MAX_HOPS + 1
-
-
-@pytest.mark.parametrize("redirects", [MAX_HOPS, MAX_HOPS + 1])
-def test_redirect_chain_is_followed_up_to_exactly_the_hop_limit(server: FixtureServer, redirects: int) -> None:
+def script_chain(server: FixtureServer, redirects: int) -> None:
+    """Script ``/h0`` to redirect ``redirects`` times before it answers."""
     for step in range(redirects):
         server.reply(f"/h{step}", Reply(302, b"", {"Location": f"/h{step + 1}"}))
     server.reply(f"/h{redirects}", Reply(body="done"))
-    requester = Requester(direct=True)
-    if redirects <= MAX_HOPS:
-        assert requester.get(f"{server.url}/h0", {}) == b"done"
-    else:
-        with pytest.raises(MetricsError, match="too many redirects"):
-            requester.get(f"{server.url}/h0", {})
-    assert [path for path, _ in server.requests] == [f"/h{step}" for step in range(min(redirects, MAX_HOPS) + 1)]
 
 
-@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
-def test_redirect_without_location_is_an_http_status_error(server: FixtureServer, status: int) -> None:
-    server.reply("/r", Reply(status, b""))
+def test_redirect_chain_at_hop_limit_is_followed(server: FixtureServer) -> None:
+    script_chain(server, MAX_HOPS)
+    assert Requester(direct=True).get(f"{server.url}/h0", {}) == b"done"
+    assert [path for path, _ in server.requests] == [f"/h{step}" for step in range(MAX_HOPS + 1)]
+
+
+def test_redirect_chain_above_hop_limit_fails(server: FixtureServer) -> None:
+    script_chain(server, MAX_HOPS + 1)
+    with pytest.raises(MetricsError, match="too many redirects"):
+        Requester(direct=True).get(f"{server.url}/h0", {})
+    assert [path for path, _ in server.requests] == [f"/h{step}" for step in range(MAX_HOPS + 1)]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(Reply(301), id="301-no-location"),
+        pytest.param(Reply(302), id="302-no-location"),
+        pytest.param(Reply(303), id="303-no-location"),
+        pytest.param(Reply(307), id="307-no-location"),
+        pytest.param(Reply(308), id="308-no-location"),
+        pytest.param(Reply(302, headers={"Location": ""}), id="302-empty-location"),
+        pytest.param(Reply(300, headers={"Location": "/elsewhere"}), id="300-is-not-followed"),
+        pytest.param(Reply(429, b"slow down"), id="429"),
+    ],
+)
+def test_unfollowed_status_is_reported_with_its_code(server: FixtureServer, reply: Reply) -> None:
+    server.reply("/r", reply)
     with pytest.raises(HttpStatusError) as caught:
         Requester(direct=True).get(f"{server.url}/r", {}, token="secret")
-    assert caught.value.code == status
-    assert [path for path, _ in server.requests] == ["/r"]
-
-
-def test_redirect_with_empty_location_is_an_http_status_error(server: FixtureServer) -> None:
-    server.reply("/r", Reply(302, b"", {"Location": ""}))
-    with pytest.raises(HttpStatusError) as caught:
-        Requester(direct=True).get(f"{server.url}/r", {})
-    assert caught.value.code == 302
-
-
-def test_non_redirect_3xx_with_location_is_not_followed(server: FixtureServer) -> None:
-    server.reply("/r", Reply(300, b"", {"Location": "/elsewhere"}))
-    with pytest.raises(HttpStatusError) as caught:
-        Requester(direct=True).get(f"{server.url}/r", {})
-    assert caught.value.code == 300
+    assert caught.value.code == reply.status
     assert [path for path, _ in server.requests] == ["/r"]
 
 
@@ -223,18 +237,9 @@ def test_malformed_redirect_location_raises_metrics_error(server: FixtureServer,
     assert [path for path, _ in server.requests] == ["/r"]
 
 
-def test_error_status_is_reported_with_its_code(server: FixtureServer) -> None:
-    server.reply("/e", Reply(429, b"slow down"))
-    with pytest.raises(HttpStatusError) as caught:
-        Requester(direct=True).get(f"{server.url}/e", {})
-    assert caught.value.code == 429
-
-
 def test_rename_lookup_redirect_to_other_origin_fails_the_run(harness: Harness, other: FixtureServer) -> None:
     harness.script_ok()
     harness.server.reply("/repos/acme/old", Reply(301, b"", {"Location": f"{other.url}/repos/x"}))
-    from test_state import V1_WEEKS, adopt, v1_svg
-
     assert adopt(harness, v1_svg("acme/old", PACKAGE, V1_WEEKS)) == 1
     assert other.requests == []
 
@@ -251,7 +256,7 @@ def test_initial_repository_request_redirect_to_other_origin_fails_the_run(
 
 
 @pytest.fixture
-def proxy(server: FixtureServer, monkeypatch: pytest.MonkeyPatch) -> FixtureServer:
+def proxy(server: FixtureServer, monkeypatch: pytest.MonkeyPatch) -> Iterator[FixtureServer]:
     """A server standing for an HTTP proxy named by ``HTTP_PROXY``."""
     capture = FixtureServer()
     monkeypatch.setenv("HTTP_PROXY", capture.url)
