@@ -91,7 +91,10 @@ class Options:
     today: date | None
 
     def effective_history_limit(self, frequency: Frequency) -> int:
-        """Return the retained-history limit: the input, or the default of ``frequency``."""
+        """Return the retained-history limit: the input, or the default of ``frequency``.
+
+        A limit of 1 keeps no earlier period, so a change in Used by cannot be computed; that needs 2 or more.
+        """
         return self.history_limit or DEFAULT_HISTORY[frequency]
 
     def effective_periods(self, frequency: Frequency) -> int:
