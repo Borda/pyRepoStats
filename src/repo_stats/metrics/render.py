@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from html import escape
+from unicodedata import east_asian_width
 
 from repo_stats.metrics.common import Metric, Theme
 from repo_stats.metrics.state import Record, State, state_element
@@ -151,9 +152,12 @@ def _style(view: Presentation) -> list[str]:
 
 
 def _cards(items: Sequence[tuple[str, str, str]]) -> list[str]:
-    """Draw a row of metric cards; widths follow the text length."""
+    """Draw a row of metric cards; widths follow the text length.
+
+    The text uses the themed colors, which stay readable in both themes; the metric color is a swatch by the label.
+    """
     row_left, row_width, gap = 56.0, 1088.0, 18.0
-    needs = [max(len(label) * 9.0, len(value) * 19.0) + 40.0 for label, value, _ in items]
+    needs = [max(len(label) * 9.0 + 18.0, len(value) * 19.0) + 40.0 for label, value, _ in items]
     scale = (row_width - gap * (len(items) - 1)) / sum(needs)
     lines: list[str] = []
     x = row_left
@@ -161,12 +165,19 @@ def _cards(items: Sequence[tuple[str, str, str]]) -> list[str]:
         width = need * scale
         lines += [
             f'    <rect class="cd" x="{x:.1f}" y="112" width="{width:.1f}" height="82" rx="10"/>',
-            f'    <text class="mu" x="{x + 20:.1f}" y="141" font-size="14">{escape(label)}</text>',
-            f'    <text x="{x + width / 2:.1f}" y="176" text-anchor="middle" fill="{color}" font-size="28" '
+            f'    <rect x="{x + 20:.1f}" y="131" width="12" height="10" rx="2" fill="{color}"/>',
+            f'    <text class="mu" x="{x + 38:.1f}" y="141" font-size="14">{escape(label)}</text>',
+            f'    <text class="tx" x="{x + width / 2:.1f}" y="176" text-anchor="middle" font-size="28" '
             f'font-weight="700">{escape(value)}</text>',
         ]
         x += width + gap
     return lines
+
+
+def _title_width_em(title: str) -> float:
+    """Estimate the width of the bold title in em, generously, so the fitted font never overflows the image."""
+    wide = sum(c.isupper() or c in "mw@%&" or east_asian_width(c) in {"W", "F"} for c in title)
+    return 1.1 * wide + 0.65 * (len(title) - wide)
 
 
 def _header(state: State, view: Presentation, latest: Record | None) -> list[str]:
@@ -200,7 +211,7 @@ def _header(state: State, view: Presentation, latest: Record | None) -> list[str
     for metric in (Metric.STARS, Metric.DOWNLOADS, Metric.USED_BY):
         if metric in view.show:
             cards.append((*values[metric], colors[metric]))
-    size = min(30.0, 1088.0 / (0.6 * len(title)))
+    size = min(30.0, 1088.0 / _title_width_em(title))
     return [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" '
@@ -242,7 +253,10 @@ def _scale(display: Sequence[Record], changes: Sequence[int | None], view: Prese
     values += [c for c in changes if Metric.USED_BY in view.show and c is not None]
     low, high = min([0, *values]), max([0, *values])
     downloads = [r.downloads for r in display if r.downloads is not None]
-    return _Scale(low, high if high > low else low + 1, max([1, *downloads]))
+    line_max = max([2, *downloads])
+    # an even span puts a whole number on the middle gridline, so each label is the value at its height
+    span = max(high - low, 2)
+    return _Scale(low, low + span + span % 2, line_max + line_max % 2)
 
 
 def _axes(scale: _Scale, view: Presentation, adjective: str) -> list[str]:

@@ -23,7 +23,6 @@ from conftest import (
 
 from repo_stats.metrics.common import MAX_NUMBER, MetricsError
 from repo_stats.metrics.sources import (
-    MAX_HOPS,
     Endpoints,
     HttpStatusError,
     Requester,
@@ -195,16 +194,16 @@ def script_chain(server: FixtureServer, redirects: int) -> None:
 
 
 def test_redirect_chain_at_hop_limit_is_followed(server: FixtureServer) -> None:
-    script_chain(server, MAX_HOPS)
+    script_chain(server, 5)  # the limit is part of the contract, so it is written here, not imported
     assert Requester(direct=True).get(f"{server.url}/h0", {}) == b"done"
-    assert [path for path, _ in server.requests] == [f"/h{step}" for step in range(MAX_HOPS + 1)]
+    assert [path for path, _ in server.requests] == [f"/h{step}" for step in range(6)]
 
 
 def test_redirect_chain_above_hop_limit_fails(server: FixtureServer) -> None:
-    script_chain(server, MAX_HOPS + 1)
+    script_chain(server, 6)
     with pytest.raises(MetricsError, match="too many redirects"):
         Requester(direct=True).get(f"{server.url}/h0", {})
-    assert [path for path, _ in server.requests] == [f"/h{step}" for step in range(MAX_HOPS + 1)]
+    assert [path for path, _ in server.requests] == [f"/h{step}" for step in range(6)]
 
 
 @pytest.mark.parametrize(
@@ -284,12 +283,14 @@ def test_token_is_sent_to_the_repository_api_only_never_to_dependents_or_pypi_st
         "pypistats": [h for path, h in harness.server.requests if path.startswith("/api/packages/")],
     }
     assert all(seen.values()), f"every upstream must be requested, saw {seen}"
+    paths = [path for path, _ in harness.server.requests]
+    assert f"/api/packages/{PACKAGE}/overall?mirrors=false" in paths
     assert {h.get("authorization") for h in seen["repos"]} == {"Bearer t0ken"}
     assert [h for h in seen["dependents"] + seen["pypistats"] if "authorization" in h] == []
 
 
 def test_override_requests_ignore_proxy_settings(harness: Harness, proxy: FixtureServer) -> None:
     harness.script_ok()
-    assert harness.run() == 0
+    assert harness.run(f"--package={PACKAGE}") == 0
     assert proxy.requests == []
-    assert harness.server.requests
+    assert [harness.server.count(prefix) for prefix in ("/repos/", DEPENDENTS_PATH, "/api/packages/")] == [1, 1, 1]

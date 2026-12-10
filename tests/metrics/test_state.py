@@ -200,6 +200,25 @@ def test_unresolvable_old_name_is_refused(harness: Harness, argv: tuple[str, ...
     assert harness.read_svg() == before
 
 
+@pytest.mark.parametrize("status", [429, 500, 502])
+def test_temporary_old_name_failure_does_not_advise_removing_file(
+    harness: Harness, capsys: pytest.CaptureFixture[str], status: int
+) -> None:
+    harness.script_ok()
+    harness.server.reply("/repos/acme/old", Reply(status, b"{}"))
+    before = v1_svg("acme/old", PACKAGE, V1_WEEKS)
+    assert adopt(harness, before) == 1
+    error = capsys.readouterr().err
+    assert f"HTTP {status}" in error
+    assert "remove the file" not in error
+    assert harness.read_svg() == before
+
+
+def test_live_state_is_read_beside_commented_out_copy() -> None:
+    element = wrap(GOOD)
+    assert parse_state(f"<svg><!-- {element} -->{element}</svg>") == make_state()
+
+
 def test_adoption_keeps_all_periods_above_limit_then_next_run_trims(harness: Harness) -> None:
     harness.script_ok(downloads_to=date(2026, 12, 1))
     limit = ("--history-limit=2", "--periods=2")
@@ -232,6 +251,20 @@ def test_empty_v1_history_adopts_and_sets_package_since(harness: Harness) -> Non
         ),
         pytest.param("<svg/>", ("--reset",), id="no-state-element"),
         pytest.param(wrap("{"), ("--reset",), id="broken-json"),
+        pytest.param(wrap("[" * 100_000), ("--reset",), id="deeply-nested-json"),
+        pytest.param(f"<svg><!-- {wrap(GOOD)} --></svg>", ("--reset",), id="state-only-in-comment"),
+        pytest.param(f"<svg><![CDATA[{wrap(GOOD)}]]></svg>", ("--reset",), id="state-only-in-cdata"),
+        pytest.param(
+            wrap(GOOD.replace('"schema_version":2', '"schema_version":2.0')), ("--reset",), id="float-schema-version"
+        ),
+        pytest.param(
+            wrap(GOOD.replace('"package":null', '"package":"Not_Normal"')), ("--reset",), id="unnormalized-package"
+        ),
+        pytest.param(
+            wrap(GOOD.replace("2026-01-05", "9999-12-27").replace("2026-01-11", "9999-12-31")),
+            ("--reset",),
+            id="week-past-calendar-end",
+        ),
     ],
 )
 def test_unusable_prior_file_fails_and_stays_untouched(harness: Harness, content: str, argv: tuple[str, ...]) -> None:

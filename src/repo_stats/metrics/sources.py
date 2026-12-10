@@ -185,7 +185,7 @@ def _json_object(body: bytes, url: str) -> dict[str, object]:
     """Decode a JSON object response."""
     try:
         payload = json.loads(body)
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+    except (ValueError, RecursionError) as error:  # bad encoding or syntax, an over-long integer, deep nesting
         msg = f"invalid JSON from {url}"
         raise MetricsError(msg) from error
     if not isinstance(payload, dict):
@@ -305,7 +305,12 @@ def parse_used_by(page: str, dependents_path: str) -> int:
     if len(parser.counts) != 1:
         msg = "GitHub dependents page has no repository count or conflicting counts"
         raise MetricsError(msg)
-    return check_number(int(parser.counts.pop()), "used_by")
+    try:
+        count = int(parser.counts.pop())
+    except ValueError as error:  # more digits than Python converts
+        msg = "GitHub dependents page count is not a usable number"
+        raise MetricsError(msg) from error
+    return check_number(count, "used_by")
 
 
 def fetch_used_by(requester: Requester, endpoints: Endpoints, repository: str) -> int:
@@ -343,8 +348,11 @@ def fetch_daily_downloads(requester: Requester, endpoints: Endpoints, package: s
     payload = _json_object(requester.get(url, {"Accept": "application/json"}), url)
     returned = payload.get("package")
     same = isinstance(returned, str) and normalize_package(returned) == package
-    if not same or payload.get("type") != "overall_downloads":
+    if not same:
         msg = "PyPI Stats response does not match the requested package"
+        raise MetricsError(msg)
+    if payload.get("type") != "overall_downloads":
+        msg = "PyPI Stats response is not an overall downloads report"
         raise MetricsError(msg)
     rows = payload.get("data")
     if not isinstance(rows, list):

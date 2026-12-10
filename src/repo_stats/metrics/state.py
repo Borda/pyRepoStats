@@ -22,6 +22,8 @@ MAX_V2_BYTES = 4_000_000
 #: Reader cap of a v1 file (the source generator's own cap).
 MAX_V1_BYTES = 1_000_000
 _ELEMENT = re.compile(rf'<metadata id="{STATE_ELEMENT_ID}">([^<]*)</metadata>')
+#: Comments and CDATA sections (closed or running to the end): text inside them is not an element of the document.
+_NOT_MARKUP = re.compile(r"<!--.*?(?:-->|\Z)|<!\[CDATA\[.*?(?:\]\]>|\Z)", re.DOTALL)
 _BAD_REFERENCE = re.compile(r"&(?!(?:amp|lt|gt);)")
 _REFERENCE = re.compile(r"&(amp|lt|gt);")
 _UNESCAPE = {"amp": "&", "lt": "<", "gt": ">"}
@@ -233,7 +235,7 @@ def _parse_v2(payload: dict[str, object]) -> State:
         Frequency(payload["frequency"]),
         repository["id"],
         repository["name"],
-        None if package is None else normalize_package(package),
+        package,  # `validate_state` refuses a form the writer never stores
         None if since is None else _date(since),
         tuple(records),
     )
@@ -283,7 +285,7 @@ def parse_state(svg: str, size: int | None = None) -> State:
     size = len(svg.encode()) if size is None else size
     if size > MAX_V2_BYTES:
         raise UnreadablePriorFileError(f"the file is larger than {MAX_V2_BYTES:,} bytes")
-    found = _ELEMENT.findall(svg)
+    found = _ELEMENT.findall(_NOT_MARKUP.sub("", svg))
     if len(found) != 1:
         raise UnreadablePriorFileError("expected exactly one plain weekly-metrics-state metadata element")
     raw = found[0]
@@ -294,7 +296,7 @@ def parse_state(svg: str, size: int | None = None) -> State:
         if not isinstance(payload, dict):
             raise ValueError("payload")
         version = payload.get("schema_version")
-        if version not in {1, 2} or isinstance(version, bool):
+        if type(version) is not int or version not in {1, 2}:
             raise UnreadablePriorFileError(f"unknown schema_version {version!r}")
         if size > max_state_bytes(version):
             raise UnreadablePriorFileError(
@@ -304,7 +306,7 @@ def parse_state(svg: str, size: int | None = None) -> State:
         validate_state(state)
     except UnreadablePriorFileError:
         raise
-    except (KeyError, TypeError, ValueError, AttributeError, MetricsError) as error:
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError, RecursionError, MetricsError) as error:
         raise UnreadablePriorFileError(f"the state payload is invalid ({type(error).__name__})") from error
     return state
 

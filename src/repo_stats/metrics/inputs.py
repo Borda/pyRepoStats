@@ -235,9 +235,12 @@ def _today(value: str) -> date | None:
     if not value:
         return None
     try:
-        if len(value) != 10:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
             raise ValueError(value)
-        return date.fromisoformat(value)
+        today = date.fromisoformat(value)
+        if today.year < 1970:  # period arithmetic needs room before the date
+            raise ValueError(value)
     except ValueError as error:
-        msg = f"--today must be YYYY-MM-DD, got {value!r}"
+        msg = f"--today must be YYYY-MM-DD from 1970 on, got {value!r}"
         raise MetricsError(msg) from error
+    return today

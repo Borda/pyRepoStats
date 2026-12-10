@@ -124,20 +124,39 @@ def unchanged(path: Path, text: str) -> bool:
         return False
 
 
+def check_outputs_target(env: Mapping[str, str]) -> None:
+    """Prove the step outputs can be written, so a run that cannot report a change does not make one.
+
+    Examples:
+        >>> check_outputs_target({})
+
+    Raises:
+        MetricsError: If ``GITHUB_OUTPUT`` is set and cannot be opened for appending.
+    """
+    set_outputs(env, {})
+
+
 def set_outputs(env: Mapping[str, str], values: Mapping[str, str]) -> None:
     """Write step outputs to ``GITHUB_OUTPUT`` in the delimiter form with a random delimiter.
 
     Without ``GITHUB_OUTPUT`` the outputs are printed to standard error instead.
+
+    Raises:
+        MetricsError: If ``GITHUB_OUTPUT`` cannot be written.
     """
     target = env.get("GITHUB_OUTPUT")
     if not target:
         for name, value in values.items():
             print(f"output {name}={value}", file=sys.stderr)
         return
-    with open(target, "a", encoding="utf-8", newline="\n") as handle:
-        for name, value in values.items():
-            delimiter = f"ghadelimiter_{secrets.token_hex(16)}"
-            handle.write(f"{name}<<{delimiter}\n{value}\n{delimiter}\n")
+    try:
+        with open(target, "a", encoding="utf-8", newline="\n") as handle:
+            for name, value in values.items():
+                delimiter = f"ghadelimiter_{secrets.token_hex(16)}"
+                handle.write(f"{name}<<{delimiter}\n{value}\n{delimiter}\n")
+    except OSError as error:
+        msg = f"could not write the step outputs ({type(error).__name__})"
+        raise MetricsError(msg) from error
 
 
 def write_summary(env: Mapping[str, str], lines: Sequence[str]) -> None:

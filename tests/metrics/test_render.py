@@ -65,6 +65,25 @@ def test_every_combination_is_well_formed_xml(frequency: Frequency, theme: Theme
     assert parse_state(text) == state  # the picture is also the database, whatever is drawn
 
 
+@pytest.mark.parametrize(
+    ("axis_x", "labels"),
+    [pytest.param("88", ["+0", "+1", "+2"], id="bars"), pytest.param("1112", ["0", "1", "2"], id="downloads")],
+)
+def test_one_unit_axis_labels_each_gridline_with_own_value(axis_x: str, labels: list[str]) -> None:
+    week = date(2026, 8, 3)
+    record = Record(week, week + timedelta(days=6), 10, 1, 1, 0)
+    state = State(2, Frequency.WEEK, 7, "acme/widget", "acme-widget", week, (record,))
+    texts = ET.fromstring(render_svg(state, Presentation())).iter("{http://www.w3.org/2000/svg}text")
+    assert [text.text for text in texts if text.get("x") == axis_x] == labels
+
+
+def test_widest_title_fits_image() -> None:
+    title = "W" * 80
+    root = ET.fromstring(render_svg(sample_state(), Presentation(title=title)))
+    drawn = next(text for text in root.iter("{http://www.w3.org/2000/svg}text") if text.text == title)
+    assert float(drawn.attrib["font-size"]) * len(title) <= 1088  # a bold W is about 1 em wide
+
+
 def test_empty_history_renders_placeholder() -> None:
     state = State(2, Frequency.WEEK, 7, "acme/widget", None, None, ())
     text = render_svg(state, Presentation())

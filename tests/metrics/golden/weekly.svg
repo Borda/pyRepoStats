@@ -8,15 +8,18 @@
   <text class="tx" x="56" y="58" font-family="DejaVu Sans, Arial, sans-serif" font-size="30.0" font-weight="700">acme/widget weekly growth</text>
   <text class="mu" x="56" y="86" font-family="DejaVu Sans, Arial, sans-serif" font-size="15">Latest completed week · Sep 7–Sep 13, 2026</text>
   <g font-family="DejaVu Sans, Arial, sans-serif">
-    <rect class="cd" x="56.0" y="112" width="199.9" height="82" rx="10"/>
-    <text class="mu" x="76.0" y="141" font-size="14">GITHUB STARS</text>
-    <text x="155.9" y="176" text-anchor="middle" fill="#b8860b" font-size="28" font-weight="700">1.2k</text>
-    <rect class="cd" x="273.9" y="112" width="592.8" height="82" rx="10"/>
-    <text class="mu" x="293.9" y="141" font-size="14">PYPI · EXCLUDING MIRRORS</text>
-    <text x="570.3" y="176" text-anchor="middle" fill="#2a78d6" font-size="28" font-weight="700">7.4k weekly downloads</text>
-    <rect class="cd" x="884.7" y="112" width="259.3" height="82" rx="10"/>
-    <text class="mu" x="904.7" y="141" font-size="14">USED BY</text>
-    <text x="1014.4" y="176" text-anchor="middle" fill="#8315f9" font-size="28" font-weight="700">40 repos</text>
+    <rect class="cd" x="56.0" y="112" width="219.1" height="82" rx="10"/>
+    <rect x="76.0" y="131" width="12" height="10" rx="2" fill="#b8860b"/>
+    <text class="mu" x="94.0" y="141" font-size="14">GITHUB STARS</text>
+    <text class="tx" x="165.6" y="176" text-anchor="middle" font-size="28" font-weight="700">1.2k</text>
+    <rect class="cd" x="293.1" y="112" width="579.5" height="82" rx="10"/>
+    <rect x="313.1" y="131" width="12" height="10" rx="2" fill="#2a78d6"/>
+    <text class="mu" x="331.1" y="141" font-size="14">PYPI · EXCLUDING MIRRORS</text>
+    <text class="tx" x="582.8" y="176" text-anchor="middle" font-size="28" font-weight="700">7.4k weekly downloads</text>
+    <rect class="cd" x="890.6" y="112" width="253.4" height="82" rx="10"/>
+    <rect x="910.6" y="131" width="12" height="10" rx="2" fill="#8315f9"/>
+    <text class="mu" x="928.6" y="141" font-size="14">USED BY</text>
+    <text class="tx" x="1017.3" y="176" text-anchor="middle" font-size="28" font-weight="700">40 repos</text>
   </g>
   <g aria-hidden="true" fill="none" stroke-width="1">
     <path class="gr" d="M100 530.0H1100"/>

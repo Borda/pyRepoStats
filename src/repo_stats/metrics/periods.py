@@ -43,7 +43,7 @@ def is_period(start: date, end: date, frequency: Frequency) -> bool:
     if frequency is Frequency.DAY:
         return start == end
     if frequency is Frequency.WEEK:
-        return start.weekday() == 0 and end == start + timedelta(days=6)
+        return start.weekday() == 0 and (end - start).days == 6  # a difference never leaves the calendar
     return start.day == 1 and end.day == calendar.monthrange(start.year, start.month)[1] and end.replace(day=1) == start
 
 
@@ -82,3 +82,25 @@ class DailyDownloads:
         if not self.counts or start < min(self.counts) or end > max(self.counts):
             return None
         return sum(self.counts.get(start + timedelta(days=i), 0) for i in range((end - start).days + 1))
+
+    def missing_reason(self, start: date, end: date) -> str:
+        """Say why one period has no usable total, for the warning of a run.
+
+        Args:
+            start: First day of the period.
+            end: Last day of the period.
+
+        Examples:
+            >>> data = DailyDownloads({date(2026, 1, 2): 5, date(2026, 1, 3): 7})
+            >>> data.missing_reason(date(2026, 1, 2), date(2026, 1, 4))
+            'PyPI Stats has published days only up to 2026-01-03'
+            >>> data.missing_reason(date(2026, 1, 1), date(2026, 1, 3))
+            'the PyPI Stats response starts on 2026-01-02, after the period began'
+        """
+        if not self.counts:
+            return "the PyPI Stats response has no daily rows"
+        if end > max(self.counts):
+            return f"PyPI Stats has published days only up to {max(self.counts).isoformat()}"
+        if start < min(self.counts):
+            return f"the PyPI Stats response starts on {min(self.counts).isoformat()}, after the period began"
+        return "the total is above the supported bound"

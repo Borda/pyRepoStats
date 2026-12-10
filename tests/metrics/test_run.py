@@ -165,16 +165,56 @@ def test_render_only_changes_color_without_any_request(
 
 
 @pytest.mark.parametrize(
-    "argv",
+    ("argv", "message"),
     [
-        pytest.param(("--render-only",), id="render-only-without-prior-file"),
-        pytest.param(("--render-only", "--reset"), id="render-only-with-reset"),
-        pytest.param(("--periods=5", "--history-limit=3"), id="periods-above-history-limit"),
+        pytest.param(("--render-only", "--reset"), "cannot be combined", id="render-only-with-reset"),
+        pytest.param(
+            ("--periods=5", "--history-limit=3"), "greater than history-limit", id="periods-above-history-limit"
+        ),
     ],
 )
-def test_unusable_argument_combinations_fail_without_writing(harness: Harness, argv: tuple[str, ...]) -> None:
+def test_unusable_argument_combinations_leave_file_untouched(
+    harness: Harness, capsys: pytest.CaptureFixture[str], argv: tuple[str, ...], message: str
+) -> None:
+    harness.script_ok()
+    harness.run()
+    before = harness.svg.read_bytes()
+    harness.server.requests.clear()
     assert harness.run(*argv) == 1
+    assert message in capsys.readouterr().err
+    assert harness.svg.read_bytes() == before
+    assert harness.server.requests == []
+
+
+def test_render_only_without_prior_file_fails_without_writing(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert harness.run("--render-only") == 1
+    assert "nothing to render" in capsys.readouterr().err
     assert not harness.svg.exists()
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "field"),
+    [
+        pytest.param(
+            f"/api/packages/{PACKAGE}/overall", '{"x":' + "1" * 5000 + "}", "downloads", id="downloads-huge-integer"
+        ),
+        pytest.param(f"/api/packages/{PACKAGE}/overall", "[" * 100_000, "downloads", id="downloads-deep-nesting"),
+        pytest.param(DEPENDENTS_PATH, dependents_page("1" * 5000).body, "used_by", id="used-by-huge-count"),
+    ],
+)
+def test_undecodable_optional_payload_stores_null(harness: Harness, path: str, body: str, field: str) -> None:
+    harness.script_ok()
+    harness.server.reply(path, Reply(body=body))
+    assert harness.run(f"--package={PACKAGE}") == 0
+    assert getattr(harness.state().history[-1], field) is None
+
+
+def test_unpublished_period_warns_with_cause(harness: Harness) -> None:
+    harness.script_ok(downloads_to=date(2026, 11, 14))
+    assert harness.run(f"--package={PACKAGE}") == 0
+    assert "stay null: PyPI Stats has published days only up to 2026-11-14" in harness.summary()
 
 
 def test_frequency_change_refuses_and_reset_discards(harness: Harness) -> None:
@@ -228,12 +268,11 @@ def created_payload(created_at: str | None) -> Reply:
     [
         pytest.param("2020-03-04T05:06:07Z", id="old-repository"),
         pytest.param("2026-10-25T23:59:59Z", id="created-in-first-period"),
+        pytest.param("2026-11-01T23:59:59Z", id="created-week-after-first-period"),
         pytest.param(None, id="no-created-at"),
     ],
 )
-def test_v1_history_is_adopted_when_repository_predates_its_first_period_end(
-    harness: Harness, created_at: str | None
-) -> None:
+def test_v1_history_is_adopted_when_repository_could_have_written_it(harness: Harness, created_at: str | None) -> None:
     harness.script_ok()
     harness.server.reply(f"/repos/{REPO}", created_payload(created_at))
     assert adopt(harness, v1_svg(REPO, PACKAGE, V1_WEEKS)) == 0
@@ -242,14 +281,14 @@ def test_v1_history_is_adopted_when_repository_predates_its_first_period_end(
 
 def test_v1_history_of_a_recreated_repository_is_refused_and_reset_replaces_it(harness: Harness) -> None:
     harness.script_ok()
-    harness.server.reply(f"/repos/{REPO}", created_payload("2026-10-26T00:00:00Z"))  # after the first period ended
+    harness.server.reply(f"/repos/{REPO}", created_payload("2026-11-02T00:00:00Z"))  # 8 days after that period ended
     before = v1_svg(REPO, PACKAGE, V1_WEEKS)
     assert adopt(harness, before) == 1
     assert harness.read_svg() == before  # refused without reset, file untouched
     assert adopt(harness, before, "--reset") == 0
     state = harness.state()
     assert (state.schema, state.repository_id, len(state.history)) == (2, REPO_ID, 1)
-    assert "was created on 2026-10-26, after the first stored period ended" in harness.summary()
+    assert "was created on 2026-11-02, more than a week after the first stored period ended" in harness.summary()
 
 
 def test_package_added_later_recovers_from_package_since_only(harness: Harness) -> None:

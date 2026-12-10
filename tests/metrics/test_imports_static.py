@@ -9,7 +9,8 @@ import pytest
 import repo_stats
 
 PACKAGE_DIR = Path(repo_stats.__file__).parent
-SCANNED = [PACKAGE_DIR / "__init__.py", *sorted((PACKAGE_DIR / "metrics").glob("*.py"))]
+SCANNED = [PACKAGE_DIR / "__init__.py", PACKAGE_DIR / "__about__.py", *sorted((PACKAGE_DIR / "metrics").glob("*.py"))]
+_DYNAMIC_IMPORTS = {"import_module", "__import__"}
 
 
 def _allowed(module: str) -> bool:
@@ -30,10 +31,11 @@ def scan_source(source: str, *, init_module: bool = False) -> list[str]:
         elif isinstance(node, ast.ImportFrom):
             if node.level or not node.module or not _allowed(node.module):
                 violations.append(f"from {'.' * node.level}{node.module} import ...")
+            violations += [f"dynamic import {a.name} imported" for a in node.names if a.name in _DYNAMIC_IMPORTS]
         elif isinstance(node, ast.Call):
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-            if name in {"import_module", "__import__"}:
+            if name in _DYNAMIC_IMPORTS:
                 violations.append(f"dynamic import {name}()")
             if init_module and name == "print":
                 violations.append("print() in __init__")
@@ -59,6 +61,7 @@ def test_metrics_path_imports_only_stdlib_and_itself(path: Path) -> None:
         "from . import sibling",
         "import importlib\nimportlib.import_module('pandas')",
         "__import__('pandas')",
+        "from importlib import import_module as load\nload('pandas')",
     ],
 )
 def test_scan_flags_forbidden_imports(source: str) -> None:

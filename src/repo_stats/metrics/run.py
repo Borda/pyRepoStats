@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from repo_stats.metrics.common import MAX_NUMBER, MetricsError
 from repo_stats.metrics.inputs import Options, parse_options
 from repo_stats.metrics.output import (
+    check_outputs_target,
     resolve_output,
     set_outputs,
     unchanged,
@@ -21,6 +22,7 @@ from repo_stats.metrics.render import render_svg
 from repo_stats.metrics.sources import (
     GITHUB_API,
     Endpoints,
+    HttpStatusError,
     RepositoryInfo,
     Requester,
     fetch_daily_downloads,
@@ -66,27 +68,31 @@ def _v1_repository_problem(prior: State, repo: RepositoryInfo, lookup: Callable[
     """Tell why the history of an adopted v1 file is not the requested repository's (rename redirects are followed).
 
     A v1 file stores no repository ID, so a repository deleted and recreated under the same name can only be told
-    apart by its creation date: one created after the first stored period ended cannot own that history. A
-    recreation that happened before that date stays undetectable.
+    apart by its creation date. The first run of a new repository records the week completed before that run, which
+    may have ended up to a week before the creation date; a repository created later than that cannot own the
+    history. A recreation within that week or earlier stays undetectable.
 
     Returns:
         ``None`` when the history is the requested repository's, else the problem a ``reset`` may discard.
 
     Raises:
-        UnreadablePriorFileError: If the stored name cannot be resolved, so nothing proves it is another series.
+        UnreadablePriorFileError: If the stored name does not exist, so nothing proves it is another series.
+        MetricsError: If the lookup fails for any other reason; a later run can succeed.
     """
     if prior.repository.lower() != repo.full_name.lower():
         try:
             stored = lookup(prior.repository)
-        except MetricsError as error:
-            msg = f"the stored repository name does not resolve ({type(error).__name__})"
+        except HttpStatusError as error:
+            if error.code not in {404, 410}:
+                raise
+            msg = f"the stored repository name does not resolve (HTTP {error.code})"
             raise UnreadablePriorFileError(msg) from error
         if stored.id != repo.id:
             return "the stored repository name belongs to a different repository"
-    if repo.created_at and prior.history and repo.created_at > prior.history[0].end:
+    if repo.created_at and prior.history and (repo.created_at - prior.history[0].end).days > 7:
         return (
-            f"the repository was created on {repo.created_at.isoformat()}, after the first stored period ended "
-            f"({prior.history[0].end.isoformat()})"
+            f"the repository was created on {repo.created_at.isoformat()}, more than a week after the first stored "
+            f"period ended ({prior.history[0].end.isoformat()})"
         )
     return None
 
@@ -255,9 +261,17 @@ def update_state(prior: State | None, options: Options, endpoints: Endpoints, re
     )
     limit = options.effective_history_limit(options.frequency)
     state = record_period(base, repo, period, readings, limit, adopted, report)
-    if state.package and state.history[-1].downloads is None:
-        report.warn("package is set but the downloads of the recorded period stay null")
+    _warn_missing_downloads(state, readings[1], report)
     return state
+
+
+def _warn_missing_downloads(state: State, daily: DailyDownloads | None, report: Report) -> None:
+    """Warn, naming the cause, when a package is set and the recorded period has no downloads."""
+    latest = state.history[-1]
+    if not state.package or latest.downloads is not None:
+        return
+    cause = "PyPI Stats could not be read" if daily is None else daily.missing_reason(latest.start, latest.end)
+    report.warn(f"package is set but the downloads of the recorded period stay null: {cause}")
 
 
 def _count(value: int | None) -> str:
@@ -320,6 +334,7 @@ def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
     changed = not unchanged(target, text)
     if changed:
         _check_readable_size(state, text)
+        check_outputs_target(env)
         write_atomic(target, text)
     set_outputs(env, {"changed": str(changed).lower(), "path": relative})
     write_summary(env, summary_lines(state, report, changed, render_only=options.render_only))
@@ -334,7 +349,7 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None
         env: Environment; ``os.environ`` when omitted.
 
     Returns:
-        Zero on success, one on any refusal or failure (the action's step then fails).
+        Zero on success or ``--help``, one on any refusal or failure (the action's step then fails).
     """
     env = os.environ if env is None else env
     try:
@@ -343,4 +358,6 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None
     except MetricsError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
+    except SystemExit as error:  # argparse exits by itself: 0 after --help, 2 on a bad argument
+        return 1 if error.code else 0
     return 0
