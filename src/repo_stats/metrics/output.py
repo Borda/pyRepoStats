@@ -1,5 +1,6 @@
 """Output path safety, atomic writes and the GitHub step outputs and summary."""
 
+import contextlib
 import os
 import secrets
 import sys
@@ -60,6 +61,9 @@ def _check_on_disk(relative: PurePosixPath, workspace: Path) -> None:
     """Apply the path rules that depend on what already exists in the workspace."""
     parts = relative.parts
     _reject_symlinks(workspace.joinpath(*parts[:i]) for i in range(1, len(parts) + 1))
+    # from Python 3.14 on, the `Path` tests below answer False on any error, so ask once in a way that reports it
+    with contextlib.suppress(FileNotFoundError):
+        os.lstat(workspace / relative)
     target = Path(os.path.realpath(workspace / relative))
     if not target.is_relative_to(workspace) or target == workspace:
         msg = "output must resolve inside the workspace"
