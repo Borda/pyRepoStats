@@ -184,6 +184,6 @@ def test_resolve_output_rejects_other_name_of_git_directory(samefile_mock: mock.
     """A file system may reach the git directory through a name that does not spell it, as a Windows short name."""
     workspace = workspace_root({"GITHUB_WORKSPACE": str(tmp_path)})
     (workspace / ".git").mkdir()
-    (workspace / "GIT~1").mkdir()
+    (workspace / "alias").mkdir()  # not ``GIT~1``: Windows already gives the git directory that name
     with pytest.raises(MetricsError, match="git metadata"):
-        resolve_output("GIT~1/config", workspace)
+        resolve_output("alias/config", workspace)
