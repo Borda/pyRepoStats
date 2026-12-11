@@ -5,6 +5,7 @@ import subprocess
 import sys
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from conftest import POSIX_ONLY, Harness
@@ -13,6 +14,7 @@ import repo_stats
 from repo_stats.metrics.common import Frequency
 from repo_stats.metrics.inputs import parse_options
 from repo_stats.metrics.periods import is_period
+from repo_stats.metrics.render import render_svg
 
 ACTION_PATH = Path(repo_stats.__file__).parent.parent.parent
 #: The launcher the action will use.
@@ -67,6 +69,25 @@ def test_recorded_period_is_the_latest_completed_one(
 def test_unset_window_and_history_default_per_frequency(frequency: Frequency, window: int, history: int) -> None:
     options = parse_options([f"--frequency={frequency.value}"], {"GITHUB_REPOSITORY": "o/r"})
     assert (options.effective_periods(frequency), options.effective_history_limit(frequency)) == (window, history)
+
+
+@pytest.mark.parametrize(
+    ("argv", "window"),
+    [
+        pytest.param(("--frequency=day",), 30, id="day"),
+        pytest.param(("--frequency=week",), 12, id="week"),
+        pytest.param(("--frequency=month",), 12, id="month"),
+        pytest.param(("--frequency=day", "--periods=5"), 5, id="periods-input"),
+        pytest.param(("--frequency=week", "--history-limit=3"), 3, id="history-limit-below-default"),
+    ],
+)
+@mock.patch("repo_stats.metrics.run.render_svg", autospec=True, side_effect=render_svg)
+def test_run_draws_window_of_its_frequency(
+    render_mock: mock.Mock, harness: Harness, argv: tuple[str, ...], window: int
+) -> None:
+    harness.script_ok()
+    assert harness.run(*argv) == 0
+    assert render_mock.call_args.args[1].periods == window
 
 
 @pytest.mark.parametrize("frequency", ["day", "week", "month"])

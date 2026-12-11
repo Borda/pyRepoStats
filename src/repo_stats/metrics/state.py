@@ -114,6 +114,9 @@ def _validate_v2_shape(state: State) -> None:
     if any(r.downloads is not None and (since is None or r.start < since) for r in state.history):
         msg = "only periods from package_since on may have downloads"
         raise MetricsError(msg)
+    if since is not None and state.history and since > state.history[-1].start:
+        msg = "package_since must not be after the newest period"  # it is the start of a period a run recorded
+        raise MetricsError(msg)
 
 
 def _validate_v1_shape(state: State) -> None:

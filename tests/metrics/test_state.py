@@ -425,6 +425,13 @@ def test_invalid_state_field_refused(changes: dict, message: str) -> None:
         validate_state(make_state(0, **changes))
 
 
+def test_package_since_after_newest_period_refused() -> None:
+    state = make_state(1)
+    record = replace(state.history[0], downloads=None)  # no download is recorded before package_since
+    with pytest.raises(MetricsError, match="package_since must not be after the newest period"):
+        validate_state(replace(state, package_since=date(2099, 1, 5), history=(record,)))
+
+
 _FIRST_WEEK = Record(date(2026, 1, 5), date(2026, 1, 11), 10, None, None, None)
 
 

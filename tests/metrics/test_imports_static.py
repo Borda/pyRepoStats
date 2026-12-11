@@ -62,6 +62,7 @@ def test_metrics_path_imports_only_stdlib_and_itself(path: Path) -> None:
         "import pandas",
         "def f():\n    import numpy",
         "from . import sibling",
+        "from .json import loads",  # a name of the standard library, but from a sibling module
         "import importlib\nimportlib.import_module('pandas')",
         "__import__('pandas')",
         "from importlib import import_module as load\nload('pandas')",
