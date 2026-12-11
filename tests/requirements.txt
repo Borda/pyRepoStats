@@ -4,6 +4,7 @@ pytest >=9.2.0
 pytest-cov
 pytest-xdist
 defusedxml
+hypothesis
 codacy-coverage
 
 check-manifest
