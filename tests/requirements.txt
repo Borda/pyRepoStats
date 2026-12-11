@@ -5,6 +5,7 @@ pytest-cov
 pytest-xdist
 defusedxml
 hypothesis
+pyyaml
 codacy-coverage
 
 check-manifest
