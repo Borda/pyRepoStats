@@ -1,0 +1,85 @@
+name: CI action
+
+# Runs the action itself, checked out to a subdirectory so that its path differs from the workspace, against a
+# local stand-in for GitHub and PyPI Stats. Nothing here writes to the repository: the token can only read.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - action.yml
+      - examples/**
+      - src/repo_stats/**
+      - tests/action_upstream.py
+      - .github/workflows/ci_action.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # the caller's job-level path, with an empty component, points at the workspace that holds the shadows below
+      PYTHONPATH: "${{ github.workspace }}:"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: action-under-test
+
+      - name: Plant files that would hijack an unisolated launch
+        run: |
+          mkdir repo_stats
+          echo "raise SystemExit('shadow package imported')" > repo_stats/__init__.py
+          echo "raise SystemExit('shadow stdlib module imported')" > random.py
+          echo "open('shadow-marker', 'w').close()" > sitecustomize.py
+
+      - name: Start the stand-in upstream
+        run: |
+          python3 -I action-under-test/tests/action_upstream.py upstream-port.txt &
+          until [ -s upstream-port.txt ]; do sleep 0.2; done
+          echo "REPO_STATS_TEST_GITHUB_API_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
+          echo "REPO_STATS_TEST_PYPISTATS_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
+          echo "REPO_STATS_TEST_DEPENDENTS_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
+
+      - id: first
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          package: acme-widget
+          output: out/stats.svg
+
+      - id: second
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          package: acme-widget
+          output: out/stats.svg
+
+      - id: hostile
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          output: $(touch pwned).svg
+
+      - name: Check what the runs reported and left behind
+        env:
+          FIRST: ${{ steps.first.outputs.changed }}
+          FIRST_PATH: ${{ steps.first.outputs.path }}
+          SECOND: ${{ steps.second.outputs.changed }}
+          HOSTILE_PATH: ${{ steps.hostile.outputs.path }}
+        run: |
+          test "$FIRST" = true
+          test "$FIRST_PATH" = out/stats.svg
+          test -s out/stats.svg
+          test "$SECOND" = false
+          test "$HOSTILE_PATH" = '$(touch pwned).svg'
+          test -f '$(touch pwned).svg'
+          test ! -e pwned
+          test ! -e shadow-marker

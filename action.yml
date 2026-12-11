@@ -32,7 +32,7 @@ inputs:
     required: false
     default: ""
   show:
-    description: Comma-separated subset of stars, used-by and downloads to draw (default all three). The file always stores all of them.
+    description: Comma-separated subset of stars, used_by and downloads to draw (default all three). The file always stores all of them.
     required: false
     default: ""
   stars-color:
