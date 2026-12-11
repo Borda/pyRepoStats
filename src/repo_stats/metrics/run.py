@@ -218,25 +218,12 @@ def record_period(
     return state
 
 
-def _soft_used_by(requester: Requester, endpoints: Endpoints, repo: RepositoryInfo, report: Report) -> int | None:
-    """Read Used by; any failure is a warning, never a failed run."""
+def _soft_read[T](label: str, report: Report, read: Callable[[], T]) -> T | None:
+    """Read one optional metric; any failure is a warning, never a failed run."""
     try:
-        return fetch_used_by(requester, endpoints, repo.full_name)
+        return read()
     except MetricsError as error:
-        report.warn(f"Used by unavailable: {error}")
-        return None
-
-
-def _soft_downloads(
-    requester: Requester, endpoints: Endpoints, package: str | None, report: Report
-) -> DailyDownloads | None:
-    """Read PyPI Stats; any failure is a warning, never a failed run."""
-    if package is None:
-        return None
-    try:
-        return fetch_daily_downloads(requester, endpoints, package)
-    except MetricsError as error:
-        report.warn(f"downloads unavailable: {error}")
+        report.warn(f"{label} unavailable: {error}")
         return None
 
 
@@ -254,9 +241,12 @@ def update_state(prior: State | None, options: Options, endpoints: Endpoints, re
     today = options.today or datetime.now(UTC).date()
     period = completed_period(today, options.frequency)
     base, adopted = resolve_identity(prior, repo, options, lookup, report)
+    package = base.package
     readings = (
-        _soft_used_by(requester, endpoints, repo, report),
-        _soft_downloads(requester, endpoints, base.package, report),
+        _soft_read("Used by", report, lambda: fetch_used_by(requester, endpoints, repo.full_name)),
+        _soft_read("downloads", report, lambda: fetch_daily_downloads(requester, endpoints, package))
+        if package
+        else None,
     )
     limit = options.effective_history_limit(options.frequency)
     state = record_period(base, repo, period, readings, limit, adopted, report)
