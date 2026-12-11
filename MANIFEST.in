@@ -14,9 +14,10 @@ include LICENSE
 recursive-exclude notebooks *.ipynb *.txt
 exclude notebooks
 
-# Exclude the documentation files
+# Exclude the documentation files and the docs build hook
 recursive-exclude docs *
 exclude docs
+exclude docs_hooks.py
 
 # Include the visualisations referenced by README (after the docs exclusion, order matters)
 recursive-include docs/images *.jpg *.png *.svg

@@ -6,6 +6,7 @@ import logging
 import os
 
 import matplotlib.pyplot as plt
+import pandas as pd
 
 from repo_stats.github import GitHub
 from repo_stats.stats import DATETIME_FREQ
@@ -70,6 +71,9 @@ def analyze(
         figure_format: File format of saved figures - pdf, png, svg, ...
 
     """
+    # default display size was changed in pandas v0.23; set here so that importing the package leaves the caller's
+    # pandas options alone
+    pd.set_option("display.max_columns", 20)
     host = GitHub(
         repo_name=github_repo,
         output_path=output_path,

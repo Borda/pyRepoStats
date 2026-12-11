@@ -29,6 +29,17 @@ markdown_extensions:
   - toc:
       permalink: true
   - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: !relative $config_dir # include paths resolve from this file, whatever the working directory
+      check_paths: true
+
+# the edit button of the contributing page points at the file it includes
+hooks:
+  - docs_hooks.py
+
+# the contributing page includes a file outside docs/, so `mkdocs serve` has to watch it
+watch:
+  - .github/CONTRIBUTING.md
 
 nav:
   - Home: index.md

@@ -3,6 +3,7 @@ codecov
 pytest >=9.2.0
 pytest-cov
 pytest-xdist
+defusedxml
 codacy-coverage
 
 check-manifest

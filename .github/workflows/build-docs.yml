@@ -5,7 +5,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    paths: ["docs/**", "mkdocs.yml", "pyproject.toml", ".github/workflows/build-docs.yml"]
+    paths:
+      - "docs/**"
+      - ".github/CONTRIBUTING.md"
+      - "mkdocs.yml"
+      - "docs_hooks.py"
+      - "pyproject.toml"
+      - ".github/workflows/build-docs.yml"
 
 defaults:
   run:

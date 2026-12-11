@@ -132,6 +132,7 @@ dmypy.json
 .idea/
 
 # AI assited
+.claude/state/
 .plans/
 .reports/
 .temp/
