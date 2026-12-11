@@ -284,7 +284,8 @@ def _state_payloads(svg: str) -> list[str]:
     """Return the text of every plain state element of a well-formed XML document.
 
     The XML parser decides what is an element, so text inside a comment, CDATA section or processing instruction is
-    never taken for one. A plain element opens with exactly ``_STATE_TAG`` and holds no markup.
+    never taken for one. A plain element opens with exactly ``_STATE_TAG`` and holds no markup. When a second element
+    carries the state id, in any spelling, nothing is returned: choosing one would drop the other's history.
 
     Raises:
         UnreadablePriorFileError: If the document is not well-formed XML or has a DOCTYPE.
@@ -292,14 +293,17 @@ def _state_payloads(svg: str) -> list[str]:
     document = svg.encode()
     opened: list[int] = []
     found: list[str] = []
+    marked: list[str] = []
     parser = expat.ParserCreate("utf-8")
 
     def refuse_doctype(*_: object) -> None:
         # a DOCTYPE could define content of its own, and the writer never writes one
         raise UnreadablePriorFileError("the file holds a DOCTYPE declaration")
 
-    def start(*_: object) -> None:
+    def start(name: str, attributes: dict[str, str]) -> None:
         opened.append(parser.CurrentByteIndex)
+        if attributes.get("id") == STATE_ELEMENT_ID:
+            marked.append(name)
 
     def end(_: str) -> None:
         begin = opened.pop()
@@ -315,7 +319,7 @@ def _state_payloads(svg: str) -> list[str]:
         parser.Parse(document, True)
     except expat.ExpatError as error:
         raise UnreadablePriorFileError(f"the file is not well-formed XML ({error})") from error
-    return found
+    return found if len(marked) == 1 else []
 
 
 def _unique_keys(members: list[tuple[str, object]]) -> dict[str, object]:
@@ -370,7 +374,7 @@ def parse_state(svg: str, size: int | None = None) -> State:
             raise ValueError("not in the written form")  # other date spellings, added spaces
     except UnreadablePriorFileError:
         raise
-    except (KeyError, TypeError, ValueError, AttributeError, OverflowError, RecursionError, MetricsError) as error:
+    except Exception as error:  # whatever a hand-edited payload breaks, the file is unreadable
         raise UnreadablePriorFileError(f"the state payload is invalid ({type(error).__name__})") from error
     return state
 

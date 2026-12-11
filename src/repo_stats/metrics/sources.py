@@ -1,12 +1,13 @@
 """Upstream readers: GitHub REST, the GitHub dependents page, PyPI Stats, and the one request helper."""
 
+import contextlib
 import http.client
 import json
 import re
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
@@ -194,6 +195,22 @@ def _json_object(body: bytes, url: str) -> dict[str, object]:
     return payload
 
 
+@contextlib.contextmanager
+def _reading(source: str) -> Iterator[None]:
+    """Turn any error met while reading ``source`` into a ``MetricsError``.
+
+    Content from outside can break a parser in ways no list of exception types foresees, and an unreadable optional
+    metric must then become a warning, not end the run.
+    """
+    try:
+        yield
+    except MetricsError:
+        raise
+    except Exception as error:
+        msg = f"{source} could not be read ({type(error).__name__})"
+        raise MetricsError(msg) from error
+
+
 @dataclass(frozen=True)
 class RepositoryInfo:
     """What the GitHub REST response says about a repository."""
@@ -227,6 +244,7 @@ def _created_date(value: object) -> date | None:
         raise MetricsError(msg) from error
 
 
+@_reading("the GitHub repository")
 def fetch_repository(requester: Requester, endpoints: Endpoints, repository: str, token: str | None) -> RepositoryInfo:
     """Read the ID, canonical name, star count and creation date of a repository (rename redirects are followed).
 
@@ -311,6 +329,7 @@ def parse_used_by(page: str, dependents_path: str) -> int:
     return check_number(count, "used_by")
 
 
+@_reading("the GitHub dependents page")
 def fetch_used_by(requester: Requester, endpoints: Endpoints, repository: str) -> int:
     """Read the Used by count; HTTP 429 or 5xx is retried once after a fixed delay (two requests at most).
 
@@ -331,6 +350,7 @@ def fetch_used_by(requester: Requester, endpoints: Endpoints, repository: str) -
     raise AssertionError  # pragma: no cover
 
 
+@_reading("the PyPI Stats report")
 def fetch_daily_downloads(requester: Requester, endpoints: Endpoints, package: str) -> DailyDownloads:
     """Read PyPI Stats daily downloads without mirrors.
 

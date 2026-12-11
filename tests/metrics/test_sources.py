@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import urllib.request
 from collections.abc import Iterator
 from datetime import date
 from unittest import mock
@@ -167,10 +168,37 @@ def test_pypistats_valid_rows_keep_zero_gap_semantics(server: FixtureServer) -> 
 
 
 @mock.patch("repo_stats.metrics.sources.MAX_RESPONSE_BYTES", 100)
-def test_response_size_is_bounded(server: FixtureServer) -> None:
-    server.reply("/big", Reply(body=b"x" * 101))
+@mock.patch.object(urllib.request.OpenerDirector, "open", autospec=True)
+def test_response_is_not_read_past_size_cap(open_mock: mock.Mock) -> None:
+    read = open_mock.return_value.__enter__.return_value.read
+    read.return_value = b"x" * 101
     with pytest.raises(MetricsError, match="exceeds"):
-        Requester(direct=True).get(f"{server.url}/big", {})
+        Requester(direct=True).get("http://127.0.0.1/big", {})
+    read.assert_called_once_with(101)  # one byte past the cap shows it was passed; the rest is never loaded
+
+
+@pytest.mark.parametrize(
+    ("broken", "warning"),
+    [
+        pytest.param("parse_used_by", "Used by unavailable: the GitHub dependents page", id="used-by"),
+        pytest.param("DailyDownloads", "downloads unavailable: the PyPI Stats report", id="downloads"),
+    ],
+)
+def test_any_error_reading_optional_metric_is_a_warning(harness: Harness, broken: str, warning: str) -> None:
+    harness.script_ok()
+    with mock.patch(f"repo_stats.metrics.sources.{broken}", autospec=True, side_effect=RuntimeError):
+        assert harness.run(f"--package={PACKAGE}") == 0
+    assert f"{warning} could not be read (RuntimeError)" in harness.summary()
+    assert harness.state().history[0].stars is not None
+
+
+def test_huge_character_reference_on_dependents_page_is_a_warning(harness: Harness) -> None:
+    harness.script_ok()
+    link = f'<a href="/{REPO}/network/dependents?dependent_type=REPOSITORY">&#{"1" * 4301}; 5 Repositories</a>'
+    harness.server.reply(DEPENDENTS_PATH, Reply(body=link))
+    assert harness.run() == 0
+    assert "Used by unavailable" in harness.summary()
+    assert harness.state().history[0].used_by is None
 
 
 # ---- redirects -----------------------------------------------------------------------------------------------------

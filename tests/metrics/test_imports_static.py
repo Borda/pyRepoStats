@@ -67,6 +67,9 @@ def test_metrics_path_imports_only_stdlib_and_itself(path: Path) -> None:
         "from importlib import import_module as load\nload('pandas')",
         "import importlib\nload = importlib.import_module\nload('pandas')",
         "load = __import__\nload('pandas')",
+        # through an allowed module, so only the reference to the importer can give these away
+        "from builtins import __import__ as load\nload('pandas')",
+        "import builtins\nbuiltins.__import__('pandas')",
     ],
 )
 def test_scan_flags_forbidden_imports(source: str) -> None:

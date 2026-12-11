@@ -105,6 +105,14 @@ def test_unreadable_payloads_refused(payload: str, cause: str) -> None:
         ),
         pytest.param("<svg/>", "exactly one plain", id="no-state-element"),
         pytest.param(f"<svg>{wrap(GOOD) * 2}</svg>", "exactly one plain", id="two-state-elements"),
+        pytest.param(
+            f"<svg>{wrap(GOOD)}<metadata id='weekly-metrics-state'>{GOOD}</metadata></svg>",
+            "exactly one plain",
+            id="second-element-single-quoted",
+        ),
+        pytest.param(
+            f'<svg>{wrap(GOOD)}<g id="weekly-metrics-state"/></svg>', "exactly one plain", id="second-element-other-tag"
+        ),
         # only three entity references are decoded, and the decoded name `o&r` is not a valid repository
         pytest.param(wrap(GOOD.replace('"o/r"', '"o&amp;r"')), "payload is invalid", id="decoded-repository-invalid"),
     ],

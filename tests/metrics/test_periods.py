@@ -11,6 +11,7 @@ from conftest import POSIX_ONLY, Harness
 
 import repo_stats
 from repo_stats.metrics.common import Frequency
+from repo_stats.metrics.inputs import parse_options
 from repo_stats.metrics.periods import is_period
 
 ACTION_PATH = Path(repo_stats.__file__).parent.parent.parent
@@ -57,6 +58,15 @@ def test_recorded_period_is_the_latest_completed_one(
     assert harness.run(f"--frequency={frequency}", today=today) == 0
     (record,) = harness.state().history
     assert (record.start, record.end) == expected
+
+
+@pytest.mark.parametrize(
+    ("frequency", "window", "history"),
+    [(Frequency.DAY, 30, 366), (Frequency.WEEK, 12, 104), (Frequency.MONTH, 12, 60)],
+)
+def test_unset_window_and_history_default_per_frequency(frequency: Frequency, window: int, history: int) -> None:
+    options = parse_options([f"--frequency={frequency.value}"], {"GITHUB_REPOSITORY": "o/r"})
+    assert (options.effective_periods(frequency), options.effective_history_limit(frequency)) == (window, history)
 
 
 @pytest.mark.parametrize("frequency", ["day", "week", "month"])
