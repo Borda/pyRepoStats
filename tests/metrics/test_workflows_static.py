@@ -25,6 +25,11 @@ def test_input_reaches_its_variable_through_env(name: str) -> None:
     assert STEP["env"][f"REPO_STATS_{name.upper().replace('-', '_')}"] == f"${{{{ inputs.{name} }}}}"
 
 
+@pytest.mark.parametrize("name", INPUTS)
+def test_input_description_is_a_whole_sentence(name: str) -> None:
+    assert ACTION["inputs"][name]["description"].endswith(".")  # a plain value with ` #` is cut at the comment
+
+
 @pytest.mark.parametrize(
     ("name", "default"),
     [

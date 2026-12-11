@@ -36,19 +36,19 @@ inputs:
     required: false
     default: ""
   stars-color:
-    description: Color of the stars series as #rgb, #rrggbb or a color name.
+    description: "Color of the stars series as #rgb, #rrggbb or a color name."
     required: false
     default: ""
   used-by-color:
-    description: Color of the Used by series as #rgb, #rrggbb or a color name.
+    description: "Color of the Used by series as #rgb, #rrggbb or a color name."
     required: false
     default: ""
   downloads-color:
-    description: Color of the downloads series as #rgb, #rrggbb or a color name.
+    description: "Color of the downloads series as #rgb, #rrggbb or a color name."
     required: false
     default: ""
   background:
-    description: Background of the image as #rgb, #rrggbb or a color name (default none).
+    description: "Background of the image as #rgb, #rrggbb or a color name (default none)."
     required: false
     default: ""
   theme:

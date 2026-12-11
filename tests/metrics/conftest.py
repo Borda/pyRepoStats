@@ -41,7 +41,9 @@ def action_command() -> str:
 def launch(env: dict[str, str], cwd: Path, bin_dir: Path) -> subprocess.CompletedProcess[str]:
     """Run the command of the action step in bash, with ``python3`` on ``PATH`` being this interpreter."""
     bin_dir.mkdir(exist_ok=True)
-    (bin_dir / "python3").symlink_to(sys.executable)
+    link = bin_dir / "python3"
+    link.unlink(missing_ok=True)
+    link.symlink_to(sys.executable)
     path = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     return subprocess.run(
         ["bash", "-c", action_command()],

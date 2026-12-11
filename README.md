@@ -223,7 +223,7 @@ A period in which no run succeeded is a gap, and the next recorded period starts
 
 - The file is the state: check out the branch that holds it before the run. A file in the earlier weekly-metrics layout (schema 1) is adopted without losing a period.
 - A changed `frequency`, or a `package` that changes while downloads are recorded, stops the run and names writing to a new `output`. A file that cannot be read stops the run and is never overwritten.
-- GitHub offers no API for the Used by count, so it is read from the dependents page of the repository. When that page cannot be read, the count is stored as missing and the run warns; stars and downloads are still recorded.
+- GitHub offers no API for the Used by count, so it is read from the dependents page of the repository. When that page cannot be read, a new period stores the count as missing and the run warns, while a rerun of a recorded period keeps the count it has; the same holds for downloads, and stars are still recorded.
 - GitHub can disable scheduled workflows of a repository without recent activity. Keep `workflow_dispatch` in the workflow and re-enable it on the Actions tab if it was disabled.
 
 ## Development
