@@ -1,0 +1,159 @@
+name: CI action
+
+# Runs the action itself, checked out to a subdirectory so that its path differs from the workspace, against a
+# local stand-in for GitHub and PyPI Stats. Nothing here writes to the repository: the token can only read.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - action.yml
+      - examples/**
+      - src/repo_stats/**
+      - tests/action_upstream.py
+      - .github/workflows/ci_action.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # the caller's job-level path, with an empty component, points at the workspace that holds the shadows below
+      PYTHONPATH: "${{ github.workspace }}:"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: action-under-test
+
+      - name: Plant files that would hijack an unisolated launch
+        run: |
+          mkdir repo_stats
+          echo "raise SystemExit('shadow package imported')" > repo_stats/__init__.py
+          echo "raise SystemExit('shadow stdlib module imported')" > random.py
+          echo "open('shadow-marker', 'w').close()" > sitecustomize.py
+
+      - name: Start the stand-in upstream
+        run: |
+          python3 -I action-under-test/tests/action_upstream.py upstream-port.txt &
+          server=$!
+          for _ in $(seq 50); do
+            test -s upstream-port.txt && break
+            kill -0 "$server" || { echo "the stand-in upstream exited before it was ready" >&2; exit 1; }
+            sleep 0.2
+          done
+          test -s upstream-port.txt
+          echo "REPO_STATS_TEST_GITHUB_API_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
+          echo "REPO_STATS_TEST_PYPISTATS_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
+          echo "REPO_STATS_TEST_DEPENDENTS_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
+
+      - id: first
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          package: acme-widget
+          output: out/stats.svg
+
+      - id: second
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          package: acme-widget
+          output: out/stats.svg
+
+      - id: hostile
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          output: $(touch pwned).svg
+
+      # the runs below set every remaining input to a value whose effect shows, so an input lost on the way fails the job
+      - id: styled
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          package: acme-widget
+          output: out/styled.svg
+          frequency: day
+          title: Widget numbers
+          stars-color: "#123456"
+          used-by-color: "#234567"
+          downloads-color: "#345678"
+          background: transparent
+          theme: auto
+          token: stand-in-token
+
+      - name: Check that the inputs shaped the file
+        run: |
+          for wanted in 'Widget numbers' '#123456' '#234567' '#345678' '.bg{fill:transparent}' prefers-color-scheme; do
+            grep -qF "$wanted" out/styled.svg || { echo "missing from the file: $wanted" >&2; exit 1; }
+          done
+          python3 -I - <<'PY'
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "action-under-test/src")
+          from repo_stats.metrics.state import parse_state
+
+          state = parse_state(Path("out/styled.svg").read_text(encoding="utf-8"))
+          assert state.frequency.value == "day", state.frequency
+          assert state.package == "acme-widget", state.package
+          assert state.history[-1].stars == 101, "the token input did not reach the request"
+          PY
+
+      # the repository does not exist upstream, so this passes only when nothing is fetched
+      - uses: ./action-under-test
+        with:
+          repository: acme/absent
+          output: out/styled.svg
+          render-only: "true"
+          show: stars
+          stars-color: "#123456"
+          used-by-color: "#234567"
+
+      - name: Check that only the chosen metric was drawn again
+        run: |
+          grep -qF '#123456' out/styled.svg
+          test "$(grep -cF '#234567' out/styled.svg)" = 0
+
+      # the stored series is daily, so a weekly run fails unless reset reaches it
+      - uses: ./action-under-test
+        with:
+          repository: acme/widget
+          output: out/styled.svg
+          reset: "true"
+
+      - id: refused
+        continue-on-error: true
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          output: out/refused.svg
+          periods: "9"
+          history-limit: "3"
+
+      - name: Check what the runs reported and left behind
+        env:
+          REFUSED: ${{ steps.refused.outcome }}
+          FIRST: ${{ steps.first.outputs.changed }}
+          FIRST_PATH: ${{ steps.first.outputs.path }}
+          SECOND: ${{ steps.second.outputs.changed }}
+          HOSTILE_PATH: ${{ steps.hostile.outputs.path }}
+        run: |
+          test "$FIRST" = true
+          test "$FIRST_PATH" = out/stats.svg
+          test -s out/stats.svg
+          test "$SECOND" = false
+          test "$HOSTILE_PATH" = '$(touch pwned).svg'
+          test -f '$(touch pwned).svg'
+          test ! -e pwned
+          test ! -e shadow-marker
+          test "$REFUSED" = failure
+          test ! -e out/refused.svg

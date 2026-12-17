@@ -1,41 +1,16 @@
 """Period selection per frequency, size bounds per frequency, and the isolated stdlib-only launch."""
 
-import os
-import subprocess
-import sys
 from datetime import date
 from pathlib import Path
 from unittest import mock
 
 import pytest
-from conftest import POSIX_ONLY, Harness
+from conftest import POSIX_ONLY, Harness, launch
 
-import repo_stats
 from repo_stats.metrics.common import Frequency
 from repo_stats.metrics.inputs import parse_options
 from repo_stats.metrics.periods import is_period
 from repo_stats.metrics.render import render_svg
-
-ACTION_PATH = Path(repo_stats.__file__).parent.parent.parent
-#: The launcher the action will use.
-LAUNCHER = (
-    "import os, sys; sys.path.insert(0, os.path.join(os.environ['REPO_STATS_ACTION_PATH'], 'src'));"
-    "assert sys.version_info >= (3, 12); from repo_stats.metrics import main; sys.exit(main())"
-)
-
-
-def launch(env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    """Run the launcher in a child interpreter: ``-I -S`` hides site-packages, so a third-party import would fail."""
-    return subprocess.run(
-        [sys.executable, "-I", "-S", "-c", LAUNCHER],
-        cwd=cwd,
-        env={**env, "REPO_STATS_ACTION_PATH": str(ACTION_PATH)},
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-        check=False,
-    )
 
 
 @pytest.mark.parametrize(
@@ -105,7 +80,7 @@ def test_actual_launch_is_isolated_and_stdlib_only(harness: Harness, tmp_path: P
     (shadow / "repo_stats" / "__init__.py").write_text("raise SystemExit('shadow package imported')", encoding="utf-8")
     (shadow / "random.py").write_text("raise SystemExit('shadow stdlib module imported')", encoding="utf-8")
     env = harness.env(PYTHONPATH=str(shadow), TZ="UTC", REPO_STATS_OUTPUT="launched.svg")
-    done = launch({**env, "PATH": os.environ.get("PATH", "")}, cwd=shadow)
+    done = launch(env, cwd=shadow, bin_dir=tmp_path / "bin")
     assert done.returncode == 0, done.stderr
     assert (harness.workspace / "launched.svg").is_file()
     assert not (shadow / "launched.svg").exists()
@@ -113,7 +88,7 @@ def test_actual_launch_is_isolated_and_stdlib_only(harness: Harness, tmp_path: P
 
 @POSIX_ONLY
 def test_launch_exits_nonzero_on_failure(harness: Harness, tmp_path: Path) -> None:
-    done = launch(harness.env(REPO_STATS_OUTPUT="../x.svg"), cwd=tmp_path)
+    done = launch(harness.env(REPO_STATS_OUTPUT="../x.svg"), cwd=tmp_path, bin_dir=tmp_path / "bin")
     assert done.returncode == 1
     assert "error: output must name a file (no trailing slash) and have no .. segment" in done.stderr
 

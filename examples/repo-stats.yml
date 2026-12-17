@@ -1,0 +1,45 @@
+name: Repo stats
+
+on:
+  schedule:
+    - cron: "17 6 * * 1-4" # week: the Monday run records the week, the later runs retry and refresh its downloads
+  workflow_dispatch:
+    inputs:
+      render-only:
+        description: "Draw the SVG again from its stored history after a color or title change; fetches no metrics"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: repo-stats
+  cancel-in-progress: false
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }} # the branch tip, not the event commit; run on a branch, not on a tag
+      - id: stats
+        uses: Borda/pyRepoStats@v1 # pin a full commit SHA in production
+        with:
+          output: assets/repo-stats.svg
+          package: my-pypi-name # optional
+          frequency: week # day | week | month
+          render-only: ${{ inputs.render-only || 'false' }} # `inputs` is empty on schedule runs
+          stars-color: "#b8860b"
+          used-by-color: "#8315f9"
+          downloads-color: "#2a78d6"
+      - if: steps.stats.outputs.changed == 'true'
+        env:
+          SVG: ${{ steps.stats.outputs.path }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git --literal-pathspecs add -- "$SVG"
+          git commit -m "docs: update repo stats"
+          git push

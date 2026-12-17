@@ -1,0 +1,105 @@
+name: Repo stats SVG
+description: Record the stars, Used by and PyPI downloads of a repository in one self-describing SVG, and report whether it changed.
+author: Borda
+
+inputs:
+  repository:
+    description: Repository to measure as owner/name.
+    required: false
+    default: ${{ github.repository }}
+  package:
+    description: PyPI package whose downloads are recorded; none leaves the downloads out.
+    required: false
+    default: ""
+  frequency:
+    description: Size of one recorded period, day, week or month (default week). A run records the latest completed period.
+    required: false
+    default: ""
+  periods:
+    description: Number of periods drawn, 1 to 200 (default depends on frequency).
+    required: false
+    default: ""
+  history-limit:
+    description: Number of periods kept in the file, 1 to 2000 (default depends on frequency).
+    required: false
+    default: ""
+  output:
+    description: Path of the SVG inside the workspace (default assets/repo-stats.svg). An existing file there is the state the run continues.
+    required: false
+    default: ""
+  title:
+    description: Title drawn above the three numbers, up to 80 characters (default none).
+    required: false
+    default: ""
+  show:
+    description: Comma-separated subset of stars, used_by and downloads to draw (default all three). The file always stores all of them.
+    required: false
+    default: ""
+  stars-color:
+    description: "Color of the stars series as #rgb, #rrggbb or a color name."
+    required: false
+    default: ""
+  used-by-color:
+    description: "Color of the Used by series as #rgb, #rrggbb or a color name."
+    required: false
+    default: ""
+  downloads-color:
+    description: "Color of the downloads series as #rgb, #rrggbb or a color name."
+    required: false
+    default: ""
+  background:
+    description: "Background of the image as #rgb, #rrggbb or a color name (default none)."
+    required: false
+    default: ""
+  theme:
+    description: light, dark or auto (follows prefers-color-scheme inside the SVG); default light.
+    required: false
+    default: ""
+  token:
+    description: Token for the REST reads of the repository; it is sent to the GitHub API only.
+    required: false
+    default: ${{ github.token }}
+  render-only:
+    description: "true draws the file again from its stored history with the new presentation inputs and fetches no metric."
+    required: false
+    default: "false"
+  reset:
+    description: "true discards the stored history when its identity conflicts with the inputs; a last resort."
+    required: false
+    default: "false"
+
+outputs:
+  changed:
+    description: "true when the content of the file changed, false when this run wrote identical content."
+    value: ${{ steps.stats.outputs.changed }}
+  path:
+    description: Path of the SVG relative to the workspace.
+    value: ${{ steps.stats.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - id: stats
+      shell: bash
+      env:
+        REPO_STATS_ACTION_PATH: ${{ github.action_path }}
+        REPO_STATS_REPOSITORY: ${{ inputs.repository }}
+        REPO_STATS_PACKAGE: ${{ inputs.package }}
+        REPO_STATS_FREQUENCY: ${{ inputs.frequency }}
+        REPO_STATS_PERIODS: ${{ inputs.periods }}
+        REPO_STATS_HISTORY_LIMIT: ${{ inputs.history-limit }}
+        REPO_STATS_OUTPUT: ${{ inputs.output }}
+        REPO_STATS_TITLE: ${{ inputs.title }}
+        REPO_STATS_SHOW: ${{ inputs.show }}
+        REPO_STATS_STARS_COLOR: ${{ inputs.stars-color }}
+        REPO_STATS_USED_BY_COLOR: ${{ inputs.used-by-color }}
+        REPO_STATS_DOWNLOADS_COLOR: ${{ inputs.downloads-color }}
+        REPO_STATS_BACKGROUND: ${{ inputs.background }}
+        REPO_STATS_THEME: ${{ inputs.theme }}
+        REPO_STATS_TOKEN: ${{ inputs.token }}
+        REPO_STATS_RENDER_ONLY: ${{ inputs.render-only }}
+        REPO_STATS_RESET: ${{ inputs.reset }}
+      run: >-
+        python3 -I -S -c "import os, sys; sys.path.insert(0, os.path.join(os.environ['REPO_STATS_ACTION_PATH'], 'src'));
+        sys.version_info >= (3, 12) or sys.exit('repo stats needs Python 3.12 or newer');
+        from repo_stats.metrics import main; sys.exit(main())"
