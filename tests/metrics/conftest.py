@@ -26,15 +26,10 @@ POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX-only file
 ACTION_PATH = Path(repo_stats.__file__).parent.parent.parent
 
 
-def load_yaml(path: Path) -> dict:
-    """Read a workflow or action file; YAML 1.1 reads the key ``on`` as ``True``, so it is renamed back."""
-    document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return {("on" if key is True else key): value for key, value in document.items()}
-
-
 def action_command() -> str:
     """Return the shell command of the one step of ``action.yml``."""
-    (step,) = load_yaml(ACTION_PATH / "action.yml")["runs"]["steps"]
+    action = yaml.safe_load((ACTION_PATH / "action.yml").read_text(encoding="utf-8"))
+    (step,) = action["runs"]["steps"]
     return step["run"]
 
 

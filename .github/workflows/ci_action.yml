@@ -74,8 +74,74 @@ jobs:
           repository: acme/widget
           output: $(touch pwned).svg
 
+      # the runs below set every remaining input to a value whose effect shows, so an input lost on the way fails the job
+      - id: styled
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          package: acme-widget
+          output: out/styled.svg
+          frequency: day
+          title: Widget numbers
+          stars-color: "#123456"
+          used-by-color: "#234567"
+          downloads-color: "#345678"
+          background: transparent
+          theme: auto
+          token: stand-in-token
+
+      - name: Check that the inputs shaped the file
+        run: |
+          for wanted in 'Widget numbers' '#123456' '#234567' '#345678' '.bg{fill:transparent}' prefers-color-scheme; do
+            grep -qF "$wanted" out/styled.svg || { echo "missing from the file: $wanted" >&2; exit 1; }
+          done
+          python3 -I - <<'PY'
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "action-under-test/src")
+          from repo_stats.metrics.state import parse_state
+
+          state = parse_state(Path("out/styled.svg").read_text(encoding="utf-8"))
+          assert state.frequency.value == "day", state.frequency
+          assert state.package == "acme-widget", state.package
+          assert state.history[-1].stars == 101, "the token input did not reach the request"
+          PY
+
+      # the repository does not exist upstream, so this passes only when nothing is fetched
+      - uses: ./action-under-test
+        with:
+          repository: acme/absent
+          output: out/styled.svg
+          render-only: "true"
+          show: stars
+          stars-color: "#123456"
+          used-by-color: "#234567"
+
+      - name: Check that only the chosen metric was drawn again
+        run: |
+          grep -qF '#123456' out/styled.svg
+          test "$(grep -cF '#234567' out/styled.svg)" = 0
+
+      # the stored series is daily, so a weekly run fails unless reset reaches it
+      - uses: ./action-under-test
+        with:
+          repository: acme/widget
+          output: out/styled.svg
+          reset: "true"
+
+      - id: refused
+        continue-on-error: true
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          output: out/refused.svg
+          periods: "9"
+          history-limit: "3"
+
       - name: Check what the runs reported and left behind
         env:
+          REFUSED: ${{ steps.refused.outcome }}
           FIRST: ${{ steps.first.outputs.changed }}
           FIRST_PATH: ${{ steps.first.outputs.path }}
           SECOND: ${{ steps.second.outputs.changed }}
@@ -89,3 +155,5 @@ jobs:
           test -f '$(touch pwned).svg'
           test ! -e pwned
           test ! -e shadow-marker
+          test "$REFUSED" = failure
+          test ! -e out/refused.svg
