@@ -163,7 +163,7 @@ def test_render_only_changes_color_without_any_request(
     assert harness.run() == 0
     before = harness.state()
     harness.server.requests.clear()
-    assert harness.run("--render-only", "--stars-color=#112233", *argv, **env) == 0
+    assert harness.run("--render-only", '--colors={"stars": "#112233"}', *argv, **env) == 0
     assert harness.server.requests == []
     assert "#112233" in harness.read_svg()
     assert harness.state() == before
@@ -372,7 +372,7 @@ def test_failed_step_output_append_leaves_prior_svg(harness: Harness, capsys: py
     before = harness.svg.read_bytes()
     failure = MetricsError("could not write the step outputs")
     with mock.patch("repo_stats.metrics.run.set_outputs", autospec=True, side_effect=failure):
-        assert harness.run("--render-only", "--stars-color=#112233") == 1
+        assert harness.run("--render-only", '--colors={"stars": "#112233"}') == 1
     assert "could not write the step outputs" in capsys.readouterr().err
     assert harness.svg.read_bytes() == before
     assert list(harness.svg.parent.iterdir()) == [harness.svg]  # no temporary file is left behind

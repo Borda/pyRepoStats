@@ -31,9 +31,7 @@ jobs:
           package: my-pypi-name # optional
           frequency: week # day | week | month
           render-only: ${{ inputs.render-only || 'false' }} # `inputs` is empty on schedule runs
-          stars-color: "#b8860b"
-          used-by-color: "#8315f9"
-          downloads-color: "#2a78d6"
+          colors: '{"stars": "#b8860b", "used_by": "#8315f9", "downloads": "#2a78d6"}' # optional; a series left out keeps its color
       - if: steps.stats.outputs.changed == 'true'
         env:
           SVG: ${{ steps.stats.outputs.path }}

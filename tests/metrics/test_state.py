@@ -367,7 +367,7 @@ def test_unusable_prior_file_fails_and_stays_untouched(
 def test_render_only_on_v1_keeps_state_and_layout(harness: Harness) -> None:
     source = v1_svg(REPO, PACKAGE, V1_WEEKS)
     harness.write_svg(source)
-    assert harness.run("--render-only", "--stars-color=#123456") == 0
+    assert harness.run("--render-only", '--colors={"stars": "#123456"}') == 0
     text = harness.read_svg()
     assert '"schema_version":1' in text
     assert "#123456" in text
@@ -391,7 +391,7 @@ def test_render_only_on_v1_file_near_cap_refuses_rather_than_write_unreadable_fi
     source = v1_svg(REPO, PACKAGE, zero_weeks(10_400))
     assert MAX_V1_BYTES - 5_000 < len(source.encode()) <= MAX_V1_BYTES  # readable, but drawing pushes it over
     harness.write_svg(source)
-    assert harness.run("--render-only", "--stars-color=#123456") == 1
+    assert harness.run("--render-only", '--colors={"stars": "#123456"}') == 1
     assert "the rendered file would be" in capsys.readouterr().err
     assert harness.read_svg() == source  # the original file stays untouched
     assert harness.outputs() == {}
