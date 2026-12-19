@@ -148,8 +148,11 @@ def test_invalid_background_rejected(harness: Harness, capsys: pytest.CaptureFix
         pytest.param('["red"]', "colors must be a JSON object", id="list"),
         pytest.param("red", "colors must be a JSON object", id="not-json"),
         pytest.param('{"stars": "red"', "colors must be a JSON object", id="truncated"),
-        pytest.param("[" * 5000, "colors must be", id="deep-nesting"),
+        pytest.param("[" * 250 + "]" * 250, "colors must be a JSON object", id="deep-nesting"),
+        pytest.param("[" * 499, "colors must be a JSON object", id="deep-nesting-truncated"),
         pytest.param('{"stars": "' + "a" * 600 + '"}', "colors must be at most 500 characters", id="too-long"),
+        pytest.param(" " * 501, "colors must be at most 500 characters", id="too-long-blank"),
+        pytest.param("\n" * 501, "colors must be at most 500 characters", id="too-long-newlines"),
         pytest.param('{"stars": "re\nd"}', "colors must be a JSON object", id="raw-newline-in-string"),
     ],
 )

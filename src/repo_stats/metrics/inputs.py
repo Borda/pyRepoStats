@@ -143,16 +143,16 @@ def _colors(value: str) -> dict[Metric, str]:
         >>> _colors('{"stars": "red"}')[Metric.STARS]
         'red'
     """
+    if len(value) > MAX_COLORS_LENGTH:  # before the blank check, so padding cannot slip past the limit
+        msg = f"colors must be at most {MAX_COLORS_LENGTH} characters"
+        raise MetricsError(msg)
     colors = dict(DEFAULT_COLORS)
     if not value.strip():
         return colors
     example = '{"stars": "#b8860b", "used_by": "purple"}'
-    if len(value) > MAX_COLORS_LENGTH:
-        msg = f"colors must be at most {MAX_COLORS_LENGTH} characters"
-        raise MetricsError(msg)
     try:
         chosen = json.loads(value, object_pairs_hook=_no_duplicate_keys)
-    except (ValueError, RecursionError) as error:
+    except ValueError as error:  # the length limit keeps nesting far below the recursion limit
         msg = f"colors must be a JSON object such as {example} ({error})"
         raise MetricsError(msg) from error
     if not isinstance(chosen, dict):
