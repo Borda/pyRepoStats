@@ -174,6 +174,58 @@ Everything lands in `--output_path`:
 | `GITHUB_TOKEN`, `GH_TOKEN` | GitHub token, as used by GitHub Actions and `gh`                              |
 | `SHOW_FIGURE`              | set `SHOW_FIGURE=0` to skip opening figure windows, e.g. on a server or in CI |
 
+## Repo stats action
+
+The repository also ships a GitHub Action that keeps one SVG with the stars, the Used by count and the PyPI downloads of a repository. Each run records the latest completed period (a day, a week or a month, in UTC) and draws the history. The SVG holds its own state, so the file is the whole database: the next run reads it back, and no other storage is needed.
+
+The action installs nothing. It runs the standard-library code of this repository with the first `python3` on the `PATH` of a Linux runner, which must be Python 3.12 or newer, in isolated mode (`python3 -I -S`).
+
+The whole integration is one workflow, [examples/repo-stats.yml](examples/repo-stats.yml): check out the branch, run the action, and commit the file when the `changed` output is `true`. Pin the action to a commit SHA in production.
+
+Embed the file in a README with `![Repo stats](assets/repo-stats.svg)`, or through the raw URL of the file on the branch that holds it.
+
+### Inputs
+
+All inputs are optional.
+
+| Input                                             | Default                 | Meaning                                                                                                  |
+| :------------------------------------------------ | :---------------------- | :------------------------------------------------------------------------------------------------------- |
+| `repository`                                      | `github.repository`     | repository to measure, as `owner/name`                                                                   |
+| `package`                                         | none                    | PyPI package whose downloads are recorded; without it the downloads are left out                         |
+| `frequency`                                       | `week`                  | size of one period: `day`, `week` (Monday to Sunday) or `month`                                          |
+| `periods`                                         | by frequency            | periods drawn, 1 to 200: 30 for `day`, 12 for `week` and `month`, or the history limit if smaller        |
+| `history-limit`                                   | by frequency            | periods kept in the file, 1 to 2000: 366 for `day`, 104 for `week`, 60 for `month`                       |
+| `output`                                          | `assets/repo-stats.svg` | path of the SVG inside the workspace; an existing file there is the state the run continues              |
+| `title`                                           | none                    | title above the numbers, up to 80 characters                                                             |
+| `show`                                            | all three               | comma-separated subset of `stars`, `used_by`, `downloads`; the file always stores all of them            |
+| `stars-color`, `used-by-color`, `downloads-color` | built in                | `#rgb`, `#rrggbb` or a color name                                                                        |
+| `background`                                      | none                    | background as `#rgb`, `#rrggbb` or a color name                                                          |
+| `theme`                                           | `light`                 | `light`, `dark` or `auto`                                                                                |
+| `token`                                           | `github.token`          | token for the REST reads of the repository; it is sent to the GitHub API only                            |
+| `render-only`                                     | `false`                 | `true` draws the file again from its stored history with the new presentation inputs, fetching no metric |
+| `reset`                                           | `false`                 | `true` discards the stored history when its identity conflicts with the inputs; a last resort            |
+
+Outputs: `changed` (`true` when the content of the file changed) and `path` (the file, relative to the workspace).
+
+### Schedule
+
+A run records the latest completed period, so schedule it a few times inside the window before the next period closes: a later run in the same window refreshes the downloads and the Used by count of the recorded period. Times are UTC.
+
+| `frequency` | cron                 | runs                                               |
+| :---------- | :------------------- | :------------------------------------------------- |
+| `day`       | `17 1,7,13,19 * * *` | four a day; a run after 01:00 records yesterday    |
+| `week`      | `17 6 * * 1-4`       | Monday records the week, Tuesday to Thursday retry |
+| `month`     | `17 6 1-4 * *`       | the first four days of the month                   |
+
+A period in which no run succeeded is a gap, and the next recorded period starts its star count again.
+
+### Good to know
+
+- The file is the state: check out the branch that holds it before the run. A file in the earlier weekly-metrics layout (schema 1) is adopted without losing a period.
+- A changed `frequency`, or a `package` that changes while downloads are recorded, stops the run and names writing to a new `output`. A file that cannot be read stops the run and is never overwritten.
+- GitHub offers no API for the Used by count, so it is read from the dependents page of the repository. When that page cannot be read, a new period stores the count as missing and the run warns, while a rerun of a recorded period keeps the count it has; the same holds for downloads, and stars are still recorded.
+- GitHub can disable scheduled workflows of a repository without recent activity. Keep `workflow_dispatch` in the workflow and re-enable it on the Actions tab if it was disabled.
+
 ## Development
 
 ```bash

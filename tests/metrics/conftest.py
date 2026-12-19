@@ -1,6 +1,8 @@
 """Fixtures of the metrics tests: a local HTTP server standing in for GitHub, PyPI Stats and the dependents page."""
 
 import json
+import os
+import subprocess
 import sys
 import threading
 from collections.abc import Iterator
@@ -11,12 +13,44 @@ from pathlib import Path
 
 import defusedxml.ElementTree as ET
 import pytest
+import yaml
 
+import repo_stats
 from repo_stats.metrics import main
 from repo_stats.metrics.state import State, parse_state
 
 #: The action supports Linux runners only; these cases rely on POSIX file-system behavior.
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX-only file-system behavior")
+
+#: Root of the checkout, which is where ``action.yml`` lives.
+ACTION_PATH = Path(repo_stats.__file__).parent.parent.parent
+
+
+def action_command() -> str:
+    """Return the shell command of the one step of ``action.yml``."""
+    action = yaml.safe_load((ACTION_PATH / "action.yml").read_text(encoding="utf-8"))
+    (step,) = action["runs"]["steps"]
+    return step["run"]
+
+
+def launch(env: dict[str, str], cwd: Path, bin_dir: Path) -> subprocess.CompletedProcess[str]:
+    """Run the command of the action step in bash, with ``python3`` on ``PATH`` being this interpreter."""
+    bin_dir.mkdir(exist_ok=True)
+    link = bin_dir / "python3"
+    link.unlink(missing_ok=True)
+    link.symlink_to(sys.executable)
+    path = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
+    return subprocess.run(
+        ["bash", "-c", action_command()],
+        cwd=cwd,
+        env={**env, "PATH": path, "REPO_STATS_ACTION_PATH": str(ACTION_PATH)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+
 
 REPO = "acme/widget"
 REPO_ID = 4242

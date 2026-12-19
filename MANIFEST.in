@@ -19,6 +19,9 @@ recursive-exclude docs *
 exclude docs
 exclude docs_hooks.py
 
+# Exclude the example workflow (action.yml is already covered by the yml exclusion)
+prune examples
+
 # Include the visualisations referenced by README (after the docs exclusion, order matters)
 recursive-include docs/images *.jpg *.png *.svg
 
