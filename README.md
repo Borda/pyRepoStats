@@ -188,22 +188,22 @@ Embed the file in a README with `![Repo stats](assets/repo-stats.svg)`, or throu
 
 All inputs are optional.
 
-| Input                                             | Default                 | Meaning                                                                                                  |
-| :------------------------------------------------ | :---------------------- | :------------------------------------------------------------------------------------------------------- |
-| `repository`                                      | `github.repository`     | repository to measure, as `owner/name`                                                                   |
-| `package`                                         | none                    | PyPI package whose downloads are recorded; without it the downloads are left out                         |
-| `frequency`                                       | `week`                  | size of one period: `day`, `week` (Monday to Sunday) or `month`                                          |
-| `periods`                                         | by frequency            | periods drawn, 1 to 200: 30 for `day`, 12 for `week` and `month`, or the history limit if smaller        |
-| `history-limit`                                   | by frequency            | periods kept in the file, 1 to 2000: 366 for `day`, 104 for `week`, 60 for `month`                       |
-| `output`                                          | `assets/repo-stats.svg` | path of the SVG inside the workspace; an existing file there is the state the run continues              |
-| `title`                                           | none                    | title above the numbers, up to 80 characters                                                             |
-| `show`                                            | all three               | comma-separated subset of `stars`, `used_by`, `downloads`; the file always stores all of them            |
-| `stars-color`, `used-by-color`, `downloads-color` | built in                | `#rgb`, `#rrggbb` or a color name                                                                        |
-| `background`                                      | none                    | background as `#rgb`, `#rrggbb` or a color name                                                          |
-| `theme`                                           | `light`                 | `light`, `dark` or `auto`                                                                                |
-| `token`                                           | `github.token`          | token for the REST reads of the repository; it is sent to the GitHub API only                            |
-| `render-only`                                     | `false`                 | `true` draws the file again from its stored history with the new presentation inputs, fetching no metric |
-| `reset`                                           | `false`                 | `true` discards the stored history when its identity conflicts with the inputs; a last resort            |
+| Input           | Default                 | Meaning                                                                                                                                                               |
+| :-------------- | :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repository`    | `github.repository`     | repository to measure, as `owner/name`                                                                                                                                |
+| `package`       | none                    | PyPI package whose downloads are recorded; without it the downloads are left out                                                                                      |
+| `frequency`     | `week`                  | size of one period: `day`, `week` (Monday to Sunday) or `month`                                                                                                       |
+| `periods`       | by frequency            | periods drawn, 1 to 200: 30 for `day`, 12 for `week` and `month`, or the history limit if smaller                                                                     |
+| `history-limit` | by frequency            | periods kept in the file, 1 to 2000: 366 for `day`, 104 for `week`, 60 for `month`                                                                                    |
+| `output`        | `assets/repo-stats.svg` | path of the SVG inside the workspace; an existing file there is the state the run continues                                                                           |
+| `title`         | none                    | title above the numbers, up to 80 characters                                                                                                                          |
+| `show`          | all three               | comma-separated subset of `stars`, `used_by`, `downloads`; the file always stores all of them                                                                         |
+| `colors`        | built in                | JSON object of series colors, such as `{"stars": "#b8860b", "used_by": "purple"}`; a series left out keeps its color; each value is `#rgb`, `#rrggbb` or a color name |
+| `background`    | none                    | background as `#rgb`, `#rrggbb` or a color name                                                                                                                       |
+| `theme`         | `light`                 | `light`, `dark` or `auto`                                                                                                                                             |
+| `token`         | `github.token`          | token for the REST reads of the repository; it is sent to the GitHub API only                                                                                         |
+| `render-only`   | `false`                 | `true` draws the file again from its stored history with the new presentation inputs, fetching no metric                                                              |
+| `reset`         | `false`                 | `true` discards the stored history when its identity conflicts with the inputs; a last resort                                                                         |
 
 Outputs: `changed` (`true` when the content of the file changed) and `path` (the file, relative to the workspace).
 

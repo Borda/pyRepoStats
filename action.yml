@@ -35,16 +35,8 @@ inputs:
     description: Comma-separated subset of stars, used_by and downloads to draw (default all three). The file always stores all of them.
     required: false
     default: ""
-  stars-color:
-    description: "Color of the stars series as #rgb, #rrggbb or a color name."
-    required: false
-    default: ""
-  used-by-color:
-    description: "Color of the Used by series as #rgb, #rrggbb or a color name."
-    required: false
-    default: ""
-  downloads-color:
-    description: "Color of the downloads series as #rgb, #rrggbb or a color name."
+  colors:
+    description: 'Colors of the series as a JSON object, for example {"stars": "#b8860b", "used_by": "purple", "downloads": "#2a78d6"}. Each value is #rgb, #rrggbb or a color name; a series left out keeps its built-in color.'
     required: false
     default: ""
   background:
@@ -91,9 +83,7 @@ runs:
         REPO_STATS_OUTPUT: ${{ inputs.output }}
         REPO_STATS_TITLE: ${{ inputs.title }}
         REPO_STATS_SHOW: ${{ inputs.show }}
-        REPO_STATS_STARS_COLOR: ${{ inputs.stars-color }}
-        REPO_STATS_USED_BY_COLOR: ${{ inputs.used-by-color }}
-        REPO_STATS_DOWNLOADS_COLOR: ${{ inputs.downloads-color }}
+        REPO_STATS_COLORS: ${{ inputs.colors }}
         REPO_STATS_BACKGROUND: ${{ inputs.background }}
         REPO_STATS_THEME: ${{ inputs.theme }}
         REPO_STATS_TOKEN: ${{ inputs.token }}

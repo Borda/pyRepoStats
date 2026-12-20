@@ -5,6 +5,7 @@ action fills from its inputs; an empty string means "not set". Nothing is ever i
 """
 
 import argparse
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from repo_stats.metrics.render import DEFAULT_COLORS, Presentation
 ENV_PREFIX = "REPO_STATS_"
 DEFAULT_OUTPUT = "assets/repo-stats.svg"
 MAX_TITLE_LENGTH = 80
+MAX_COLORS_LENGTH = 500
 _COLOR_NAMES = frozenset(NAMED_COLORS) | {"transparent"}
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
 _DIGITS = re.compile(r"[0-9]{1,6}")
@@ -41,9 +43,7 @@ _FIELDS = (
     "history-limit",
     "title",
     "show",
-    "stars-color",
-    "used-by-color",
-    "downloads-color",
+    "colors",
     "background",
     "theme",
 )
@@ -126,6 +126,51 @@ def _color(value: str, name: str, default: str | None) -> str | None:
     raise MetricsError(msg)
 
 
+def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build a JSON object, refusing a key that appears twice (the last one would silently win)."""
+    keys = [key for key, _ in pairs]
+    for key in keys:
+        if keys.count(key) > 1:
+            msg = f"colors names {key[:40]!r} more than once"
+            raise MetricsError(msg)
+    return dict(pairs)
+
+
+def _colors(value: str) -> dict[Metric, str]:
+    """Parse the ``colors`` input: a JSON object mapping a series to its color; a series left out keeps its default.
+
+    Examples:
+        >>> _colors('{"stars": "red"}')[Metric.STARS]
+        'red'
+    """
+    if len(value) > MAX_COLORS_LENGTH:  # before the blank check, so padding cannot slip past the limit
+        msg = f"colors must be at most {MAX_COLORS_LENGTH} characters"
+        raise MetricsError(msg)
+    colors = dict(DEFAULT_COLORS)
+    if not value.strip():
+        return colors
+    example = '{"stars": "#b8860b", "used_by": "purple"}'
+    try:
+        chosen = json.loads(value, object_pairs_hook=_no_duplicate_keys)
+    except ValueError as error:  # the length limit keeps nesting far below the recursion limit
+        msg = f"colors must be a JSON object such as {example} ({error})"
+        raise MetricsError(msg) from error
+    if not isinstance(chosen, dict):
+        msg = f"colors must be a JSON object such as {example}"
+        raise MetricsError(msg)
+    for key, color in chosen.items():
+        try:
+            metric = Metric(key)
+        except ValueError as error:
+            msg = f"colors names the unknown series {key[:40]!r}; use {', '.join(member.value for member in Metric)}"
+            raise MetricsError(msg) from error
+        if not isinstance(color, str) or not color:
+            msg = f"colors.{metric.value} must be a color string"
+            raise MetricsError(msg)
+        colors[metric] = _color(color, f"colors.{metric.value}", None)
+    return colors
+
+
 def _choice[T: (Frequency, Theme)](kind: type[T], value: str, name: str, default: T) -> T:
     """Parse a member of a closed option set."""
     if not value:
@@ -166,7 +211,8 @@ def parse_options(argv: Sequence[str] | None, env: Mapping[str, str]) -> Options
     raw = vars(build_parser(env).parse_args(argv))
     token = env.get(ENV_PREFIX + "TOKEN") or env.get("GITHUB_TOKEN") or ""
     for name, value in (*raw.items(), ("token", token)):
-        if has_forbidden_char(value):
+        # the JSON text of colors may span lines; its strings are checked as parsed
+        if name != "colors" and has_forbidden_char(value):
             msg = f"{name.replace('_', '-')} holds a control or non-XML character"
             raise MetricsError(msg)
     render_only, reset = _boolean(raw["render_only"], "render-only"), _boolean(raw["reset"], "reset")
@@ -181,6 +227,7 @@ def parse_options(argv: Sequence[str] | None, env: Mapping[str, str]) -> Options
         msg = "repository is required: set the `repository` input or run where GITHUB_REPOSITORY is set"
         raise MetricsError(msg)
     frequency = _choice(Frequency, raw["frequency"], "frequency", Frequency.WEEK)
+    colors = _colors(raw["colors"])
     options = Options(
         output=raw["output"] or DEFAULT_OUTPUT,
         repository=check_repository(repository) if repository else None,
@@ -191,9 +238,9 @@ def parse_options(argv: Sequence[str] | None, env: Mapping[str, str]) -> Options
         presentation=Presentation(
             title=raw["title"] or None,
             show=_show(raw["show"]),
-            stars_color=_color(raw["stars_color"], "stars-color", DEFAULT_COLORS[Metric.STARS]),
-            used_by_color=_color(raw["used_by_color"], "used-by-color", DEFAULT_COLORS[Metric.USED_BY]),
-            downloads_color=_color(raw["downloads_color"], "downloads-color", DEFAULT_COLORS[Metric.DOWNLOADS]),
+            stars_color=colors[Metric.STARS],
+            used_by_color=colors[Metric.USED_BY],
+            downloads_color=colors[Metric.DOWNLOADS],
             background=_color(raw["background"], "background", None),
             theme=_choice(Theme, raw["theme"], "theme", Theme.LIGHT),
         ),

@@ -7,6 +7,8 @@ import pytest
 from conftest import PACKAGE, POSIX_ONLY, Harness
 
 from repo_stats.metrics import main
+from repo_stats.metrics.common import Metric
+from repo_stats.metrics.render import DEFAULT_COLORS
 
 HOSTILE_TITLE = "a\"b'c <script>alert(1)</script> & $(id) `x` ${HOME}"
 
@@ -25,7 +27,6 @@ _CONTROL = "holds a control or non-XML character"
         pytest.param("--package=a\nb", f"package {_CONTROL}", id="package-newline"),
         pytest.param("--repository=a\n/b", f"repository {_CONTROL}", id="repository-newline"),
         pytest.param("--show=stars\n", f"show {_CONTROL}", id="show-newline"),
-        pytest.param("--stars-color=#fff\n", f"stars-color {_CONTROL}", id="color-newline"),
         pytest.param("--output=../x.svg", "no .. segment", id="parent"),
         pytest.param("--output=a/../../x.svg", "no .. segment", id="nested-parent"),
         pytest.param("--output=inside/../x.svg", "no .. segment", id="parent-staying-inside"),
@@ -127,19 +128,67 @@ def test_hostile_title_is_escaped_and_svg_parses(harness: Harness) -> None:
 
 
 @pytest.mark.parametrize("color", ["red;x", "#12", "#12345g", "url(#x)", "var(--a)", "rgb(1,2,3)", 'red" onload="x'])
-@pytest.mark.parametrize("name", ["stars-color", "background"])
-def test_invalid_colors_rejected(harness: Harness, capsys: pytest.CaptureFixture[str], name: str, color: str) -> None:
+def test_invalid_background_rejected(harness: Harness, capsys: pytest.CaptureFixture[str], color: str) -> None:
     harness.script_ok()
-    assert harness.run(f"--{name}={color}") == 1
-    assert f"{name} must be #rgb" in capsys.readouterr().err
+    assert harness.run(f"--background={color}") == 1
+    assert "background must be #rgb" in capsys.readouterr().err
+    assert harness.server.requests == []
+
+
+@pytest.mark.parametrize(
+    ("colors", "message"),
+    [
+        pytest.param('{"stars": "red;x"}', "colors.stars must be #rgb", id="unsafe-value"),
+        pytest.param('{"used_by": "url(#x)"}', "colors.used_by must be #rgb", id="function-value"),
+        pytest.param('{"downloads": "#12345g"}', "colors.downloads must be #rgb", id="bad-hex"),
+        pytest.param('{"stars": ""}', "colors.stars must be a color string", id="empty-value"),
+        pytest.param('{"stars": 7}', "colors.stars must be a color string", id="number-value"),
+        pytest.param('{"forks": "red"}', "unknown series 'forks'", id="unknown-series"),
+        pytest.param('{"stars": "red", "stars": "blue"}', "'stars' more than once", id="duplicate-series"),
+        pytest.param('["red"]', "colors must be a JSON object", id="list"),
+        pytest.param("red", "colors must be a JSON object", id="not-json"),
+        pytest.param('{"stars": "red"', "colors must be a JSON object", id="truncated"),
+        pytest.param("[" * 250 + "]" * 250, "colors must be a JSON object", id="deep-nesting"),
+        pytest.param("[" * 499, "colors must be a JSON object", id="deep-nesting-truncated"),
+        pytest.param('{"stars": "' + "a" * 600 + '"}', "colors must be at most 500 characters", id="too-long"),
+        pytest.param(" " * 501, "colors must be at most 500 characters", id="too-long-blank"),
+        pytest.param("\n" * 501, "colors must be at most 500 characters", id="too-long-newlines"),
+        pytest.param('{"stars": "re\nd"}', "colors must be a JSON object", id="raw-newline-in-string"),
+    ],
+)
+def test_invalid_colors_rejected(
+    harness: Harness, capsys: pytest.CaptureFixture[str], colors: str, message: str
+) -> None:
+    harness.script_ok()
+    assert harness.run(f"--colors={colors}") == 1
+    assert message in capsys.readouterr().err
     assert harness.server.requests == []
 
 
 @pytest.mark.parametrize("color", ["#abc", "#A1B2C3", "red", "navy", "transparent"])
 def test_allowlisted_colors_accepted(harness: Harness, color: str) -> None:
     harness.script_ok()
-    assert harness.run(f"--stars-color={color}", f"--background={color}") == 0
+    assert harness.run(f'--colors={{"stars": "{color}"}}', f"--background={color}") == 0
     ET.fromstring(harness.read_svg())
+
+
+def test_colors_set_each_series_and_keep_the_others(harness: Harness) -> None:
+    harness.script_ok()
+    colors = '{\n  "stars": "#111111",\n  "downloads": "#333333"\n}'  # a block scalar of a workflow spans lines
+    assert harness.run(f"--colors={colors}") == 0
+    text = harness.read_svg()
+    assert "#111111" in text
+    assert "#333333" in text
+    assert DEFAULT_COLORS[Metric.USED_BY] in text
+    assert DEFAULT_COLORS[Metric.STARS] not in text
+
+
+def test_colors_come_from_the_environment_and_the_command_line_wins(harness: Harness) -> None:
+    harness.script_ok()
+    assert harness.run('--colors={"stars": "#222222"}', REPO_STATS_COLORS='{"stars": "#111111"}') == 0
+    text = harness.read_svg()
+    assert "#222222" in text
+    assert "#111111" not in text
 
 
 @pytest.mark.parametrize("repository", ["owner/..", "./x", "a/b/c", "a b/c", "owner", "/x", "a/.", "ow ner/x", "ü/x"])

@@ -83,9 +83,12 @@ jobs:
           output: out/styled.svg
           frequency: day
           title: Widget numbers
-          stars-color: "#123456"
-          used-by-color: "#234567"
-          downloads-color: "#345678"
+          colors: |
+            {
+              "stars": "#123456",
+              "used_by": "#234567",
+              "downloads": "#345678"
+            }
           background: transparent
           theme: auto
           token: stand-in-token
@@ -115,8 +118,7 @@ jobs:
           output: out/styled.svg
           render-only: "true"
           show: stars
-          stars-color: "#123456"
-          used-by-color: "#234567"
+          colors: '{"stars": "#123456", "used_by": "#234567"}'
 
       - name: Check that only the chosen metric was drawn again
         run: |
@@ -139,9 +141,18 @@ jobs:
           periods: "9"
           history-limit: "3"
 
+      - id: badcolors
+        continue-on-error: true
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          output: out/badcolors.svg
+          colors: '{"stars": "red", "forks": "blue"}'
+
       - name: Check what the runs reported and left behind
         env:
           REFUSED: ${{ steps.refused.outcome }}
+          BADCOLORS: ${{ steps.badcolors.outcome }}
           FIRST: ${{ steps.first.outputs.changed }}
           FIRST_PATH: ${{ steps.first.outputs.path }}
           SECOND: ${{ steps.second.outputs.changed }}
@@ -157,3 +168,5 @@ jobs:
           test ! -e shadow-marker
           test "$REFUSED" = failure
           test ! -e out/refused.svg
+          test "$BADCOLORS" = failure
+          test ! -e out/badcolors.svg
