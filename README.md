@@ -182,7 +182,9 @@ The action installs nothing. It runs the standard-library code of this repositor
 
 The whole integration is one workflow, [examples/repo-stats.yml](examples/repo-stats.yml): check out the branch, run the action, and commit the file when the `changed` output is `true`. Pin the action to a commit SHA in production.
 
-Embed the file in a README with `![Repo stats](assets/repo-stats.svg)`, or through the raw URL of the file on the branch that holds it.
+Embed the file in a README with `![Repo stats](assets/repo-stats.svg)`, or through the raw URL of the file on the branch that holds it. A sample, drawn from made-up numbers:
+
+![Sample repo stats](assets/repo-stats-sample.svg)
 
 ### Inputs
 
@@ -218,6 +220,101 @@ A run records the latest completed period, so schedule it a few times inside the
 | `month`     | `17 6 1-4 * *`       | the first four days of the month                   |
 
 A period in which no run succeeded is a gap, and the next recorded period starts its star count again.
+
+### Publishing recipes
+
+The action never pushes. It writes the file in the workspace, and the steps after it decide where the file goes. The example commits to the branch the workflow runs on; the recipes below change only the checkout and the commit steps. The caller owns branch protection, the bot identity, the token scope and the concurrency group.
+
+**A branch of its own.** Use it when the default branch is protected, so a bot commit cannot land there. Create the branch once, then check it out instead of the default branch and keep the rest of the example. The workflow still runs from the default branch, because a scheduled workflow always does.
+
+```bash
+git switch --orphan repo-stats
+git commit --allow-empty -m "docs: start repo stats"
+git push origin repo-stats
+```
+
+```yaml
+      - uses: actions/checkout@v7
+        with:
+          ref: repo-stats
+      - id: stats
+        uses: Borda/pyRepoStats@v1
+        with:
+          output: repo-stats.svg
+```
+
+Embed it through the raw URL of the file on that branch: `https://raw.githubusercontent.com/<owner>/<repo>/repo-stats/repo-stats.svg`.
+
+**A pull request.** Use it when every change to the default branch needs review. It needs `pull-requests: write` next to `contents: write`, and the repository setting that lets GitHub Actions create pull requests. Check that the checks the repository requires can run on a pull request opened with the default token before you rely on this. Replace the commit step with:
+
+```yaml
+      - if: steps.stats.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SVG: ${{ steps.stats.outputs.path }}
+          BRANCH: repo-stats-${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git --literal-pathspecs add -- "$SVG"
+          git commit -m "docs: update repo stats"
+          git push origin "$BRANCH"
+          gh pr create --head "$BRANCH" --title "docs: update repo stats" --body "Updated by the repo stats workflow."
+```
+
+**Two jobs.** Use it to keep the write token away from the step that fetches. The first job needs only `contents: read`, and the second job, which has `contents: write`, only copies the file and pushes it. The second job checks out the commit the first one started from, so the push fails instead of overwriting a branch that moved in between.
+
+```yaml
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.stats.outputs.changed }}
+      path: ${{ steps.stats.outputs.path }}
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: false
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: stats
+        uses: Borda/pyRepoStats@v1
+      - if: steps.stats.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: repo-stats
+          path: ${{ steps.stats.outputs.path }}
+  publish:
+    needs: generate
+    if: needs.generate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.generate.outputs.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: repo-stats
+          path: ${{ runner.temp }}/repo-stats
+      - env:
+          SVG: ${{ needs.generate.outputs.path }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          mkdir -p "$(dirname "$SVG")"
+          cp "$RUNNER_TEMP/repo-stats/$(basename "$SVG")" "$SVG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git --literal-pathspecs add -- "$SVG"
+          git commit -m "docs: update repo stats"
+          git push origin "HEAD:refs/heads/$BRANCH"
+```
 
 ### Good to know
 
