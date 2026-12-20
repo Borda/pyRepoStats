@@ -67,6 +67,9 @@ outputs:
   path:
     description: Path of the SVG relative to the workspace.
     value: ${{ steps.stats.outputs.path }}
+  stars:
+    description: Stars of the newest period stored in the SVG, also after a render-only run; empty when the file holds no period.
+    value: ${{ steps.stats.outputs.stars }}
 
 runs:
   using: composite

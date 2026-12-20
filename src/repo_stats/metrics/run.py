@@ -321,7 +321,8 @@ def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
     periods = options.effective_periods(state.frequency)
     text = render_svg(state, replace(options.presentation, periods=periods))
     changed = not unchanged(target, text)
-    outputs = {"changed": str(changed).lower(), "path": relative}
+    stars = str(state.history[-1].stars) if state.history else ""
+    outputs = {"changed": str(changed).lower(), "path": relative, "stars": stars}
     if changed:
         _check_readable_size(state, text)
         # the outputs are written before the file is replaced, so a run that cannot report a change does not make one

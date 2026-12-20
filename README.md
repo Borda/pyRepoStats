@@ -207,7 +207,7 @@ All inputs are optional.
 | `render-only`   | `false`                 | `true` draws the file again from its stored history with the new presentation inputs, fetching no metric                                                              |
 | `reset`         | `false`                 | `true` discards the stored history when its identity conflicts with the inputs; a last resort                                                                         |
 
-Outputs: `changed` (`true` when the content of the file changed) and `path` (the file, relative to the workspace).
+Outputs: `changed` (`true` when the content of the file changed), `path` (the file, relative to the workspace) and `stars` (the stars of the newest stored period, also after a `render-only` run; empty when the file holds no period).
 
 ### Schedule
 
