@@ -25,6 +25,9 @@ prune examples
 # Include the visualisations referenced by README (after the docs exclusion, order matters)
 recursive-include docs/images *.jpg *.png *.svg
 
+# Include the sample image the README embeds
+recursive-include assets *.svg
+
 # Exclude build configs
 exclude *.yml *.yaml
 
