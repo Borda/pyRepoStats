@@ -1,7 +1,7 @@
 name: Repo stats
 
-# Records the stars and the Used by count of this repository in one SVG on the `repo-stats` branch, through the
-# reusable workflow of this repository. `main` is protected, so the bot cannot commit there.
+# Records the stars and the Used by count of this repository in assets/repo-stats.svg, through the reusable workflow
+# of this repository. `main` is protected, so the update arrives as a pull request.
 on:
   schedule:
     - cron: "17 6 * * 1-4" # the Monday run records the week, the later runs retry and refresh it
@@ -14,4 +14,5 @@ jobs:
   stats:
     permissions:
       contents: write
+      pull-requests: write
     uses: ./.github/workflows/publish-stats.yml

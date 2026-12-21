@@ -186,13 +186,13 @@ Embed the file in a README with `![Repo stats](assets/repo-stats.svg)`, or throu
 
 ![Sample repo stats](assets/repo-stats-sample.svg)
 
-This repository runs the reusable workflow on itself ([caller](.github/workflows/repo-stats.yml)); its file lives on the `repo-stats` branch and is embedded here through its raw URL:
+This repository runs the reusable workflow on itself ([caller](.github/workflows/repo-stats.yml)); each update arrives as a pull request:
 
-![Repo stats of this repository](https://raw.githubusercontent.com/Borda/pyRepoStats/repo-stats/repo-stats.svg)
+![Repo stats of this repository](assets/repo-stats.svg)
 
 ### Reusable workflow
 
-[publish-stats.yml](.github/workflows/publish-stats.yml) records the stats and pushes the SVG to a branch of its own, so a repository with a protected default branch needs only the schedule. It creates the branch on the first run.
+[publish-stats.yml](.github/workflows/publish-stats.yml) records the stats and keeps one pull request open with the newest SVG. Merge it whenever the default branch should catch up; later runs continue from the version that is not merged yet.
 
 ```yaml
 name: Repo stats
@@ -205,19 +205,20 @@ jobs:
   stats:
     permissions:
       contents: write
+      pull-requests: write
     uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v1
     with:
       package: <PyPI project name> # optional
 ```
 
-| Input     | Default          | Meaning                                                         |
-| :-------- | :--------------- | :-------------------------------------------------------------- |
-| `package` | none             | PyPI package whose downloads are recorded                       |
-| `title`   | none             | title above the numbers                                         |
-| `output`  | `repo-stats.svg` | path of the SVG on the stats branch                             |
-| `branch`  | `repo-stats`     | branch that holds the SVG; created empty when it does not exist |
+| Input     | Default                 | Meaning                                              |
+| :-------- | :---------------------- | :--------------------------------------------------- |
+| `package` | none                    | PyPI package whose downloads are recorded            |
+| `title`   | none                    | title above the numbers                              |
+| `output`  | `assets/repo-stats.svg` | path of the SVG in the repository                    |
+| `branch`  | `repo-stats-update`     | branch of the pull request; the workflow rewrites it |
 
-Embed the file through its raw URL: `https://raw.githubusercontent.com/<owner>/<repo>/repo-stats/repo-stats.svg`. The workflow needs github.com; for other presentation inputs, use the action in your own workflow.
+With the default token, the repository must allow GitHub Actions to create pull requests (Settings, Actions, General), and workflows do not run on the pull request. Pass `secrets: { token: ... }` with a personal access token or an app token when required checks have to run. The commit and the pull request come from [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request). For other presentation inputs, use the action in your own workflow.
 
 ### Inputs
 
@@ -258,25 +259,27 @@ A period in which no run succeeded is a gap, and the next recorded period starts
 
 The action never pushes. It writes the file in the workspace, and the steps after it decide where the file goes. The example commits to the branch the workflow runs on; the recipes below change only the checkout and the commit steps. The caller owns branch protection, the bot identity, the token scope and the concurrency group.
 
-For a branch of its own, call the [reusable workflow](#reusable-workflow).
+**A branch of its own.** Use it when the default branch is protected, so a bot commit cannot land there. Create the branch once, then check it out instead of the default branch and keep the rest of the example. The workflow still runs from the default branch, because a scheduled workflow always does.
 
-**A pull request.** Use it when every change to the default branch needs review. It needs `pull-requests: write` next to `contents: write`, and the repository setting that lets GitHub Actions create pull requests. Check that the checks the repository requires can run on a pull request opened with the default token before you rely on this. Replace the commit step with:
+```bash
+git switch --orphan repo-stats
+git commit --allow-empty -m "docs: start repo stats"
+git push origin repo-stats
+```
 
 ```yaml
-      - if: steps.stats.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SVG: ${{ steps.stats.outputs.path }}
-          BRANCH: repo-stats-${{ github.run_id }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$BRANCH"
-          git --literal-pathspecs add -- "$SVG"
-          git commit -m "docs: update repo stats"
-          git push origin "$BRANCH"
-          gh pr create --head "$BRANCH" --title "docs: update repo stats" --body "Updated by the repo stats workflow."
+      - uses: actions/checkout@v7
+        with:
+          ref: repo-stats
+      - id: stats
+        uses: Borda/pyRepoStats@v1
+        with:
+          output: repo-stats.svg
 ```
+
+Embed it through the raw URL of the file on that branch: `https://raw.githubusercontent.com/<owner>/<repo>/repo-stats/repo-stats.svg`.
+
+**A pull request.** Call the [reusable workflow](#reusable-workflow).
 
 **Two jobs.** Use it to keep the write token away from the step that fetches. The first job needs only `contents: read`, and the second job, which has `contents: write`, only copies the file and pushes it. The second job checks out the commit the first one started from, so the push fails instead of overwriting a branch that moved in between.
 
