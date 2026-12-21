@@ -1,0 +1,98 @@
+name: Publish repo stats
+
+# Reusable workflow: records the stats in the SVG on a branch of its own and pushes it, creating that branch on the
+# first run. The caller keeps the schedule and grants `contents: write`:
+#
+#   jobs:
+#     stats:
+#       permissions:
+#         contents: write
+#       uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@<commit sha>
+#       with:
+#         package: <PyPI project name>
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: PyPI package whose downloads are recorded; none leaves the downloads out.
+        type: string
+        default: ""
+      title:
+        description: Title drawn above the numbers (default none).
+        type: string
+        default: ""
+      output:
+        description: Path of the SVG on the stats branch. An existing file there is the history the run continues.
+        type: string
+        default: repo-stats.svg
+      branch:
+        description: Branch that holds the SVG, created empty when it does not exist.
+        type: string
+        default: repo-stats
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish repo stats
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-stats-${{ inputs.branch }}
+      cancel-in-progress: false
+    steps:
+      - name: 📦 Checkout the action of the same commit as this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: repo-stats-action
+          persist-credentials: false
+
+      - name: 📥 Checkout the repository of the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: stats
+
+      - name: 🌿 Switch to the stats branch
+        working-directory: stats
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          found=0
+          git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" > /dev/null || found=$?
+          if [ "$found" -eq 0 ]; then
+            git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH"
+            git switch --force-create "$BRANCH" FETCH_HEAD
+          elif [ "$found" -eq 2 ]; then
+            git switch --orphan "$BRANCH"
+          else
+            echo "::error::could not look up the branch $BRANCH"
+            exit "$found"
+          fi
+
+      - name: 📈 Record the stats
+        id: stats
+        uses: ./repo-stats-action
+        with:
+          package: ${{ inputs.package }}
+          title: ${{ inputs.title }}
+          output: stats/${{ inputs.output }}
+
+      - name: 💾 Commit and push
+        if: steps.stats.outputs.changed == 'true'
+        working-directory: stats
+        env:
+          BRANCH: ${{ inputs.branch }}
+          SVG: ${{ steps.stats.outputs.path }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git --literal-pathspecs add -- "${SVG#stats/}"
+          git commit -m "docs: update repo stats"
+          git push origin "HEAD:refs/heads/$BRANCH"

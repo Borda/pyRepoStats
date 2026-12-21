@@ -180,19 +180,48 @@ The repository also ships a GitHub Action that keeps one SVG with the stars, the
 
 The action installs nothing. It runs the standard-library code of this repository with the first `python3` on the `PATH` of a Linux runner, which must be Python 3.12 or newer, in isolated mode (`python3 -I -S`).
 
-The whole integration is one workflow, [examples/repo-stats.yml](examples/repo-stats.yml): check out the branch, run the action, and commit the file when the `changed` output is `true`. Pin the action to a commit SHA in production.
+The shortest integration calls the [reusable workflow](#reusable-workflow). To own the steps yourself, start from [examples/repo-stats.yml](examples/repo-stats.yml): check out the branch, run the action, and commit the file when the `changed` output is `true`. Pin the action to a commit SHA in production.
 
 Embed the file in a README with `![Repo stats](assets/repo-stats.svg)`, or through the raw URL of the file on the branch that holds it. A sample, drawn from made-up numbers:
 
 ![Sample repo stats](assets/repo-stats-sample.svg)
 
-This repository runs the action on itself ([workflow](.github/workflows/repo-stats.yml)); its file lives on the `repo-stats` branch and is embedded here through its raw URL:
+This repository runs the reusable workflow on itself ([caller](.github/workflows/repo-stats.yml)); its file lives on the `repo-stats` branch and is embedded here through its raw URL:
 
 ![Repo stats of this repository](https://raw.githubusercontent.com/Borda/pyRepoStats/repo-stats/repo-stats.svg)
 
+### Reusable workflow
+
+[publish-stats.yml](.github/workflows/publish-stats.yml) records the stats and pushes the SVG to a branch of its own, so a repository with a protected default branch needs only the schedule. It creates the branch on the first run.
+
+```yaml
+name: Repo stats
+on:
+  schedule:
+    - cron: "17 6 * * 1-4"
+  workflow_dispatch:
+
+jobs:
+  stats:
+    permissions:
+      contents: write
+    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v1
+    with:
+      package: <PyPI project name> # optional
+```
+
+| Input     | Default          | Meaning                                                         |
+| :-------- | :--------------- | :-------------------------------------------------------------- |
+| `package` | none             | PyPI package whose downloads are recorded                       |
+| `title`   | none             | title above the numbers                                         |
+| `output`  | `repo-stats.svg` | path of the SVG on the stats branch                             |
+| `branch`  | `repo-stats`     | branch that holds the SVG; created empty when it does not exist |
+
+Embed the file through its raw URL: `https://raw.githubusercontent.com/<owner>/<repo>/repo-stats/repo-stats.svg`. The workflow needs github.com; for other presentation inputs, use the action in your own workflow.
+
 ### Inputs
 
-All inputs are optional.
+All inputs of the action are optional.
 
 | Input           | Default                 | Meaning                                                                                                                                                               |
 | :-------------- | :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -207,36 +236,11 @@ All inputs are optional.
 | `colors`        | built in                | JSON object of series colors, such as `{"stars": "#b8860b", "used_by": "purple"}`; a series left out keeps its color; each value is `#rgb`, `#rrggbb` or a color name |
 | `background`    | none                    | background as `#rgb`, `#rrggbb` or a color name                                                                                                                       |
 | `theme`         | `light`                 | `light`, `dark` or `auto`                                                                                                                                             |
-| `stars-files`   | none                    | files whose quoted star counts are rewritten, one workspace path per line                                                                                             |
-| `stars-text`    | none                    | the phrases that quote the count, one per line; see [Quoted star counts](#quoted-star-counts)                                                                         |
 | `token`         | `github.token`          | token for the REST reads of the repository; it is sent to the GitHub API only                                                                                         |
 | `render-only`   | `false`                 | `true` draws the file again from its stored history with the new presentation inputs, fetching no metric                                                              |
 | `reset`         | `false`                 | `true` discards the stored history when its identity conflicts with the inputs; a last resort                                                                         |
 
 Outputs: `changed` (`true` when the content of the file changed) and `path` (the file, relative to the workspace).
-
-### Quoted star counts
-
-Docs often quote the star count as plain text, which an image or a badge cannot replace. List the files in `stars-files` and write each phrase in `stars-text` with one placeholder where the number goes. The words around the placeholder are matched literally.
-
-| Placeholder | 10,383 stars is written as                                    | It replaces        |
-| :---------- | :------------------------------------------------------------ | :----------------- |
-| `{rounded}` | `10,000+`, or `nearly 11,000` within 250 of the next thousand | `N+` or `nearly N` |
-| `{short}`   | `10.4k`                                                       | `6.4k`, `950`      |
-| `{count}`   | `10383`, or `10,383` where the old number had separators      | a whole number     |
-
-```yaml
-      - uses: Borda/pyRepoStats@v1
-        with:
-          stars-files: |
-            docs/index.md
-            mkdocs.yml
-          stars-text: |
-            {rounded} GitHub stars
-            github_stars: {count}
-```
-
-A listed file in which no phrase is found fails the run before anything is written. The action only edits the files, and `changed` reports the SVG alone, so do not gate their commit on it: add them by name and commit when `git diff --cached --quiet` fails, or use a pull request action that does nothing without a change. To refresh docs on their own schedule, check out the stats branch beside them and add `render-only: true` with `output` pointing at the stored SVG: the stored count is quoted and nothing is fetched.
 
 ### Schedule
 
@@ -254,25 +258,7 @@ A period in which no run succeeded is a gap, and the next recorded period starts
 
 The action never pushes. It writes the file in the workspace, and the steps after it decide where the file goes. The example commits to the branch the workflow runs on; the recipes below change only the checkout and the commit steps. The caller owns branch protection, the bot identity, the token scope and the concurrency group.
 
-**A branch of its own.** Use it when the default branch is protected, so a bot commit cannot land there. Create the branch once, then check it out instead of the default branch and keep the rest of the example. The workflow still runs from the default branch, because a scheduled workflow always does.
-
-```bash
-git switch --orphan repo-stats
-git commit --allow-empty -m "docs: start repo stats"
-git push origin repo-stats
-```
-
-```yaml
-      - uses: actions/checkout@v7
-        with:
-          ref: repo-stats
-      - id: stats
-        uses: Borda/pyRepoStats@v1
-        with:
-          output: repo-stats.svg
-```
-
-Embed it through the raw URL of the file on that branch: `https://raw.githubusercontent.com/<owner>/<repo>/repo-stats/repo-stats.svg`.
+For a branch of its own, call the [reusable workflow](#reusable-workflow).
 
 **A pull request.** Use it when every change to the default branch needs review. It needs `pull-requests: write` next to `contents: write`, and the repository setting that lets GitHub Actions create pull requests. Check that the checks the repository requires can run on a pull request opened with the default token before you rely on this. Replace the commit step with:
 

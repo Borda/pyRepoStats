@@ -5,7 +5,6 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 from repo_stats.metrics.common import MAX_NUMBER, MetricsError
 from repo_stats.metrics.inputs import Options, parse_options
@@ -30,7 +29,6 @@ from repo_stats.metrics.sources import (
     fetch_used_by,
     resolve_endpoints,
 )
-from repo_stats.metrics.stars_text import Rewrite, plan_rewrites
 from repo_stats.metrics.state import (
     Record,
     State,
@@ -299,16 +297,6 @@ def _check_readable_size(state: State, text: str) -> None:
         raise MetricsError(msg)
 
 
-def _quoted_stars(state: State, options: Options, workspace: Path) -> tuple[Rewrite, ...]:
-    """Plan the ``stars-files`` rewrites with the newest recorded star count."""
-    if options.stars_text is None:
-        return ()
-    if not state.history:
-        msg = "stars-files needs a recorded period, and the file holds none"
-        raise MetricsError(msg)
-    return plan_rewrites(options.stars_text, state.history[-1].stars, workspace)
-
-
 def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
     """Execute one run and return whether the output file changed.
 
@@ -319,8 +307,7 @@ def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
     Raises:
         MetricsError: On any refusal or failure; the file at ``output`` stays as it was in that case.
     """
-    workspace = workspace_root(env)
-    target, relative = resolve_output(options.output, workspace)
+    target, relative = resolve_output(options.output, workspace_root(env))
     prior = read_prior_state(target)
     report = Report()
     if options.render_only:
@@ -333,7 +320,6 @@ def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
         state = update_state(prior, options, endpoints, report)
     periods = options.effective_periods(state.frequency)
     text = render_svg(state, replace(options.presentation, periods=periods))
-    rewrites = _quoted_stars(state, options, workspace)  # planned first: a refused file leaves everything as it was
     changed = not unchanged(target, text)
     outputs = {"changed": str(changed).lower(), "path": relative}
     if changed:
@@ -342,10 +328,6 @@ def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
         write_atomic(target, text, before_replace=lambda: set_outputs(env, outputs))
     else:
         set_outputs(env, outputs)
-    for rewrite in rewrites:
-        write_atomic(rewrite.path, rewrite.text)
-    if rewrites:
-        report.notes.append(f"star counts updated in: {', '.join(f'`{rewrite.name}`' for rewrite in rewrites)}")
     write_summary(env, summary_lines(state, report, changed, render_only=options.render_only))
     return changed
 
