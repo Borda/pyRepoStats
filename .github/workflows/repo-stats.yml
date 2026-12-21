@@ -1,49 +1,18 @@
 name: Repo stats
 
-# Records the stars and the Used by count of this repository in one SVG on the `repo-stats` branch.
-# `main` is protected, so the bot cannot commit there: the SVG lives on its own branch, checked out next to the code.
-# Create that branch once before the first run: git switch --orphan repo-stats, then git commit --allow-empty, then push it.
+# Records the stars and the Used by count of this repository in assets/repo-stats.svg, through the reusable workflow
+# of this repository. `main` is protected, so the update arrives as a pull request.
 on:
   schedule:
     - cron: "17 6 * * 1-4" # the Monday run records the week, the later runs retry and refresh it
   workflow_dispatch:
-    inputs:
-      render-only:
-        description: "Draw the SVG again from its stored history; fetches no metrics"
-        type: boolean
-        default: false
 
 permissions:
-  contents: write
-
-concurrency:
-  group: repo-stats
-  cancel-in-progress: false
+  contents: read
 
 jobs:
   stats:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false # the action under test (`uses: ./`) is this checkout; it needs no credentials
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: repo-stats
-          path: stats
-      - id: stats
-        uses: ./
-        with:
-          output: stats/repo-stats.svg
-          frequency: week
-          render-only: ${{ inputs.render-only || 'false' }} # `inputs` is empty on schedule runs
-      - if: steps.stats.outputs.changed == 'true'
-        working-directory: stats
-        env:
-          SVG: ${{ steps.stats.outputs.path }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git --literal-pathspecs add -- "${SVG#stats/}"
-          git commit -m "docs: update repo stats"
-          git push
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/publish-stats.yml

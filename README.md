@@ -180,19 +180,49 @@ The repository also ships a GitHub Action that keeps one SVG with the stars, the
 
 The action installs nothing. It runs the standard-library code of this repository with the first `python3` on the `PATH` of a Linux runner, which must be Python 3.12 or newer, in isolated mode (`python3 -I -S`).
 
-The whole integration is one workflow, [examples/repo-stats.yml](examples/repo-stats.yml): check out the branch, run the action, and commit the file when the `changed` output is `true`. Pin the action to a commit SHA in production.
+The shortest integration calls the [reusable workflow](#reusable-workflow). To own the steps yourself, start from [examples/repo-stats.yml](examples/repo-stats.yml): check out the branch, run the action, and commit the file when the `changed` output is `true`. Pin the action to a commit SHA in production.
 
 Embed the file in a README with `![Repo stats](assets/repo-stats.svg)`, or through the raw URL of the file on the branch that holds it. A sample, drawn from made-up numbers:
 
 ![Sample repo stats](assets/repo-stats-sample.svg)
 
-This repository runs the action on itself ([workflow](.github/workflows/repo-stats.yml)); its file lives on the `repo-stats` branch and is embedded here through its raw URL:
+This repository runs the reusable workflow on itself ([caller](.github/workflows/repo-stats.yml)); each update arrives as a pull request:
 
-![Repo stats of this repository](https://raw.githubusercontent.com/Borda/pyRepoStats/repo-stats/repo-stats.svg)
+![Repo stats of this repository](assets/repo-stats.svg)
+
+### Reusable workflow
+
+[publish-stats.yml](.github/workflows/publish-stats.yml) records the stats and keeps one pull request open with the newest SVG. Merge it whenever the default branch should catch up; later runs continue from the version that is not merged yet.
+
+```yaml
+name: Repo stats
+on:
+  schedule:
+    - cron: "17 6 * * 1-4"
+  workflow_dispatch:
+
+jobs:
+  stats:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v1
+    with:
+      package: <PyPI project name> # optional
+```
+
+| Input     | Default                 | Meaning                                              |
+| :-------- | :---------------------- | :--------------------------------------------------- |
+| `package` | none                    | PyPI package whose downloads are recorded            |
+| `title`   | none                    | title above the numbers                              |
+| `output`  | `assets/repo-stats.svg` | path of the SVG in the repository                    |
+| `branch`  | `repo-stats-update`     | branch of the pull request; the workflow rewrites it |
+
+With the default token, the repository must allow GitHub Actions to create pull requests (Settings, Actions, General), and workflows do not run on the pull request. Pass `secrets: { token: ... }` with a personal access token or an app token when required checks have to run. The commit and the pull request come from [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request). For other presentation inputs, use the action in your own workflow.
 
 ### Inputs
 
-All inputs are optional.
+All inputs of the action are optional.
 
 | Input           | Default                 | Meaning                                                                                                                                                               |
 | :-------------- | :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -249,23 +279,7 @@ git push origin repo-stats
 
 Embed it through the raw URL of the file on that branch: `https://raw.githubusercontent.com/<owner>/<repo>/repo-stats/repo-stats.svg`.
 
-**A pull request.** Use it when every change to the default branch needs review. It needs `pull-requests: write` next to `contents: write`, and the repository setting that lets GitHub Actions create pull requests. Check that the checks the repository requires can run on a pull request opened with the default token before you rely on this. Replace the commit step with:
-
-```yaml
-      - if: steps.stats.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SVG: ${{ steps.stats.outputs.path }}
-          BRANCH: repo-stats-${{ github.run_id }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$BRANCH"
-          git --literal-pathspecs add -- "$SVG"
-          git commit -m "docs: update repo stats"
-          git push origin "$BRANCH"
-          gh pr create --head "$BRANCH" --title "docs: update repo stats" --body "Updated by the repo stats workflow."
-```
+**A pull request.** Call the [reusable workflow](#reusable-workflow).
 
 **Two jobs.** Use it to keep the write token away from the step that fetches. The first job needs only `contents: read`, and the second job, which has `contents: write`, only copies the file and pushes it. The second job checks out the commit the first one started from, so the push fails instead of overwriting a branch that moved in between.
 

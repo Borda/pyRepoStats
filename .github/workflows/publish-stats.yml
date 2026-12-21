@@ -1,0 +1,103 @@
+name: Publish repo stats
+
+# Reusable workflow: records the stats in an SVG of the repository and keeps one pull request open with the newest
+# version; merge it whenever the default branch should catch up. The caller keeps the schedule and grants:
+#
+#   jobs:
+#     stats:
+#       permissions:
+#         contents: write
+#         pull-requests: write
+#       uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@<commit sha>
+#       with:
+#         package: <PyPI project name>
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: PyPI package whose downloads are recorded; none leaves the downloads out.
+        type: string
+        default: ""
+      title:
+        description: Title drawn above the numbers (default none).
+        type: string
+        default: ""
+      output:
+        description: Path of the SVG in the repository. An existing file there is the history the run continues.
+        type: string
+        default: assets/repo-stats.svg
+      branch:
+        description: Branch of the pull request, created from the branch the workflow runs on and rewritten.
+        type: string
+        default: repo-stats-update
+    secrets:
+      token:
+        description: Token that pushes the branch and opens the pull request, so that checks run on it.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish repo stats
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: publish-stats-${{ inputs.branch }}
+      cancel-in-progress: false
+    steps:
+      - name: 📦 Checkout the action of the same commit as this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: repo-stats-action
+          persist-credentials: false
+
+      - name: 📥 Checkout the repository of the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: stats
+
+      - name: 📚 Continue from the SVG that is not merged yet
+        working-directory: stats
+        env:
+          BRANCH: ${{ inputs.branch }}
+          SVG: ${{ inputs.output }}
+        run: |
+          set -euo pipefail
+          found=0
+          git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" > /dev/null || found=$?
+          if [ "$found" -eq 2 ]; then
+            exit 0 # no update is pending, so the default branch holds the newest file
+          elif [ "$found" -ne 0 ]; then
+            echo "::error::could not look up the branch $BRANCH"
+            exit "$found"
+          fi
+          git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH"
+          if git cat-file -e "FETCH_HEAD:$SVG" 2> /dev/null; then
+            git checkout FETCH_HEAD -- "$SVG"
+          fi
+
+      - name: 📈 Record the stats
+        uses: ./repo-stats-action
+        with:
+          package: ${{ inputs.package }}
+          title: ${{ inputs.title }}
+          output: stats/${{ inputs.output }}
+
+      - name: 📬 Commit, push and keep a pull request open
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          path: stats
+          token: ${{ secrets.token || github.token }}
+          branch: ${{ inputs.branch }}
+          add-paths: ${{ inputs.output }}
+          author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+          commit-message: "docs: update repo stats"
+          title: "docs: update repo stats"
+          body: "Updated `${{ inputs.output }}` from the repo stats workflow. Later runs update this pull request."
