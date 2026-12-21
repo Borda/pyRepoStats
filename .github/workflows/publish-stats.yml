@@ -97,6 +97,7 @@ jobs:
           token: ${{ secrets.token || github.token }}
           branch: ${{ inputs.branch }}
           add-paths: ${{ inputs.output }}
+          author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
           commit-message: "docs: update repo stats"
           title: "docs: update repo stats"
           body: "Updated `${{ inputs.output }}` from the repo stats workflow. Later runs update this pull request."
