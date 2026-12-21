@@ -186,6 +186,10 @@ Embed the file in a README with `![Repo stats](assets/repo-stats.svg)`, or throu
 
 ![Sample repo stats](assets/repo-stats-sample.svg)
 
+This repository runs the action on itself ([workflow](.github/workflows/repo-stats.yml)); its file lives on the `repo-stats` branch and is embedded here through its raw URL:
+
+![Repo stats of this repository](https://raw.githubusercontent.com/Borda/pyRepoStats/repo-stats/repo-stats.svg)
+
 ### Inputs
 
 All inputs are optional.
