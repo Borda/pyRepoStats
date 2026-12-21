@@ -111,6 +111,8 @@ jobs:
           assert state.history[-1].stars == 101, "the token input did not reach the request"
           PY
 
+      - run: echo 'quoted - 7 stars' > quoted.md
+
       # the repository does not exist upstream, so this passes only when nothing is fetched
       - uses: ./action-under-test
         with:
@@ -119,11 +121,14 @@ jobs:
           render-only: "true"
           show: stars
           colors: '{"stars": "#123456", "used_by": "#234567"}'
+          stars-files: quoted.md
+          stars-text: "{count} stars"
 
       - name: Check that only the chosen metric was drawn again
         run: |
           grep -qF '#123456' out/styled.svg
           test "$(grep -cF '#234567' out/styled.svg)" = 0
+          grep -qxF 'quoted - 101 stars' quoted.md
 
       # the stored series is daily, so a weekly run fails unless reset reaches it
       - uses: ./action-under-test

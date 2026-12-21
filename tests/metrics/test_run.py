@@ -31,7 +31,7 @@ WEEK1 = date(2026, 11, 9)
 def test_first_run_writes_baseline_and_reports_change(harness: Harness) -> None:
     harness.script_ok(stars=100)
     assert harness.run(f"--package={PACKAGE}") == 0
-    assert harness.outputs() == {"changed": "true", "path": "assets/repo-stats.svg", "stars": "100"}
+    assert harness.outputs() == {"changed": "true", "path": "assets/repo-stats.svg"}
     state = harness.state()
     (record,) = state.history
     assert (record.start, record.stars, record.new_stars, record.used_by) == (WEEK1, 100, None, 7)
@@ -162,13 +162,11 @@ def test_render_only_changes_color_without_any_request(
     harness.script_ok()
     assert harness.run() == 0
     before = harness.state()
-    harness.outputs()
     harness.server.requests.clear()
     assert harness.run("--render-only", '--colors={"stars": "#112233"}', *argv, **env) == 0
     assert harness.server.requests == []
     assert "#112233" in harness.read_svg()
     assert harness.state() == before
-    assert harness.outputs()["stars"] == str(before.history[-1].stars)
 
 
 @pytest.mark.parametrize(

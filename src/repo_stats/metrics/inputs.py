@@ -26,6 +26,7 @@ from repo_stats.metrics.common import (
     normalize_package,
 )
 from repo_stats.metrics.render import DEFAULT_COLORS, Presentation
+from repo_stats.metrics.stars_text import StarsText, parse_stars_text
 
 ENV_PREFIX = "REPO_STATS_"
 DEFAULT_OUTPUT = "assets/repo-stats.svg"
@@ -46,7 +47,11 @@ _FIELDS = (
     "colors",
     "background",
     "theme",
+    "stars-files",
+    "stars-text",
 )
+# these may span lines; their parsers check the content
+_MULTILINE = frozenset({"colors", "stars_files", "stars_text"})
 _FLAGS = ("render-only", "reset")
 
 
@@ -66,6 +71,7 @@ class Options:
     render_only: bool
     reset: bool
     today: date | None
+    stars_text: StarsText | None
 
     def effective_history_limit(self, frequency: Frequency) -> int:
         """Return the retained-history limit: the input, or the default of ``frequency``.
@@ -211,8 +217,7 @@ def parse_options(argv: Sequence[str] | None, env: Mapping[str, str]) -> Options
     raw = vars(build_parser(env).parse_args(argv))
     token = env.get(ENV_PREFIX + "TOKEN") or env.get("GITHUB_TOKEN") or ""
     for name, value in (*raw.items(), ("token", token)):
-        # the JSON text of colors may span lines; its strings are checked as parsed
-        if name != "colors" and has_forbidden_char(value):
+        if name not in _MULTILINE and has_forbidden_char(value):
             msg = f"{name.replace('_', '-')} holds a control or non-XML character"
             raise MetricsError(msg)
     render_only, reset = _boolean(raw["render_only"], "render-only"), _boolean(raw["reset"], "reset")
@@ -248,6 +253,7 @@ def parse_options(argv: Sequence[str] | None, env: Mapping[str, str]) -> Options
         render_only=render_only,
         reset=reset,
         today=_today(raw["today"]),
+        stars_text=parse_stars_text(raw["stars_files"], raw["stars_text"]),
     )
     if not render_only and options.periods and options.periods > options.effective_history_limit(frequency):
         msg = (

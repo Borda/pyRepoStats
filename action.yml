@@ -47,6 +47,14 @@ inputs:
     description: light, dark or auto (follows prefers-color-scheme inside the SVG); default light.
     required: false
     default: ""
+  stars-files:
+    description: "Files whose quoted star counts are rewritten, one workspace path per line. Needs stars-text (default none)."
+    required: false
+    default: ""
+  stars-text:
+    description: "Phrases that quote the count, one per line, each with one of {count}, {rounded} or {short}, such as `{rounded} GitHub stars`. The words around it are matched literally."
+    required: false
+    default: ""
   token:
     description: Token for the REST reads of the repository; it is sent to the GitHub API only.
     required: false
@@ -67,9 +75,6 @@ outputs:
   path:
     description: Path of the SVG relative to the workspace.
     value: ${{ steps.stats.outputs.path }}
-  stars:
-    description: Stars of the newest period stored in the SVG, also after a render-only run; empty when the file holds no period.
-    value: ${{ steps.stats.outputs.stars }}
 
 runs:
   using: composite
@@ -89,6 +94,8 @@ runs:
         REPO_STATS_COLORS: ${{ inputs.colors }}
         REPO_STATS_BACKGROUND: ${{ inputs.background }}
         REPO_STATS_THEME: ${{ inputs.theme }}
+        REPO_STATS_STARS_FILES: ${{ inputs.stars-files }}
+        REPO_STATS_STARS_TEXT: ${{ inputs.stars-text }}
         REPO_STATS_TOKEN: ${{ inputs.token }}
         REPO_STATS_RENDER_ONLY: ${{ inputs.render-only }}
         REPO_STATS_RESET: ${{ inputs.reset }}

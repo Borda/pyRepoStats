@@ -203,11 +203,36 @@ All inputs are optional.
 | `colors`        | built in                | JSON object of series colors, such as `{"stars": "#b8860b", "used_by": "purple"}`; a series left out keeps its color; each value is `#rgb`, `#rrggbb` or a color name |
 | `background`    | none                    | background as `#rgb`, `#rrggbb` or a color name                                                                                                                       |
 | `theme`         | `light`                 | `light`, `dark` or `auto`                                                                                                                                             |
+| `stars-files`   | none                    | files whose quoted star counts are rewritten, one workspace path per line                                                                                             |
+| `stars-text`    | none                    | the phrases that quote the count, one per line; see [Quoted star counts](#quoted-star-counts)                                                                         |
 | `token`         | `github.token`          | token for the REST reads of the repository; it is sent to the GitHub API only                                                                                         |
 | `render-only`   | `false`                 | `true` draws the file again from its stored history with the new presentation inputs, fetching no metric                                                              |
 | `reset`         | `false`                 | `true` discards the stored history when its identity conflicts with the inputs; a last resort                                                                         |
 
-Outputs: `changed` (`true` when the content of the file changed), `path` (the file, relative to the workspace) and `stars` (the stars of the newest stored period, also after a `render-only` run; empty when the file holds no period).
+Outputs: `changed` (`true` when the content of the file changed) and `path` (the file, relative to the workspace).
+
+### Quoted star counts
+
+Docs often quote the star count as plain text, which an image or a badge cannot replace. List the files in `stars-files` and write each phrase in `stars-text` with one placeholder where the number goes. The words around the placeholder are matched literally.
+
+| Placeholder | 10,383 stars is written as                                    | It replaces        |
+| :---------- | :------------------------------------------------------------ | :----------------- |
+| `{rounded}` | `10,000+`, or `nearly 11,000` within 250 of the next thousand | `N+` or `nearly N` |
+| `{short}`   | `10.4k`                                                       | `6.4k`, `950`      |
+| `{count}`   | `10383`, or `10,383` where the old number had separators      | a whole number     |
+
+```yaml
+      - uses: Borda/pyRepoStats@v1
+        with:
+          stars-files: |
+            docs/index.md
+            mkdocs.yml
+          stars-text: |
+            {rounded} GitHub stars
+            github_stars: {count}
+```
+
+A listed file in which no phrase is found fails the run before anything is written. The action only edits the files, and `changed` reports the SVG alone, so do not gate their commit on it: add them by name and commit when `git diff --cached --quiet` fails, or use a pull request action that does nothing without a change. To refresh docs on their own schedule, check out the stats branch beside them and add `render-only: true` with `output` pointing at the stored SVG: the stored count is quoted and nothing is fetched.
 
 ### Schedule
 
