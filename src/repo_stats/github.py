@@ -139,8 +139,9 @@ see https://developer.github.com/v3/#rate-limiting
                         "comments_url": issue.comments_url,
                     }
 
-                    # Add PR-specific fields if it's a pull request
-                    if issue.pull_request:
+                    # Add PR-specific fields if it's a pull request; decide by the URL, because the listing has no
+                    # `pull_request` for a plain issue and reading it makes PyGithub send one more request
+                    if issue.html_url.endswith(f"/pull/{issue.number}"):
                         item["pull_request"] = {
                             "url": issue.pull_request.url,
                             "html_url": issue.pull_request.html_url,
@@ -349,10 +350,11 @@ see https://developer.github.com/v3/#rate-limiting
 
         comments = []
         for item in tqdm(issues, desc="Parsing comments from all repo"):
-            item_comments = item["comments"] if isinstance(item["comments"], list) else []
-            item_comments += item.get("review_comments", [])
-            if not isinstance(item_comments, list):
-                continue
+            # build a new list, extending the cached one would store the review comments again with each update
+            item_comments = [
+                *(item["comments"] if isinstance(item["comments"], list) else []),
+                *item.get("review_comments", []),
+            ]
             comments += [
                 {
                     "parent_type": "PR" if "pull" in item["html_url"] else "issue",

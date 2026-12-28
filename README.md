@@ -237,6 +237,14 @@ jobs:
 
 With the default token, the repository must allow GitHub Actions to create pull requests (Settings, Actions, General), and workflows do not run on the pull request. Pass `secrets: { token: ... }` with a personal access token or an app token when required checks have to run. The commit and the pull request come from [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request). For other presentation inputs, use the action in your own workflow.
 
+### Run it locally
+
+The same code runs as a command of the installed package. It writes the SVG to `assets/repo-stats.svg` in the current folder, and `--output` names another file. The options have the names of the inputs below, except the token, which comes from `GITHUB_TOKEN`:
+
+```bash
+python -m repo_stats.metrics --repository Borda/pyRepoStats
+```
+
 ### Inputs
 
 All inputs of the action are optional.

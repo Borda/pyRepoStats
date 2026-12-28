@@ -101,6 +101,15 @@ def test_offline_analysis_does_not_read_gh_credentials(run, which_mock, temp_out
     run.assert_not_called()
 
 
+def test_unknown_timeline_option_is_refused(temp_output_with_cache, capsys):
+    """An unknown granularity or item type is a usage error that names the valid values."""
+    with pytest.raises(SystemExit, match="^2$"):
+        run_cli(
+            f"analyze Borda/pyRepoStats --output_path {temp_output_with_cache} --user_comments+ W --user_comments+ bug"
+        )
+    assert "'issue', 'pr', 'all'" in " ".join(capsys.readouterr().err.split())
+
+
 @pytest.mark.parametrize("n_users", [2, 25])
 def test_timeline_series_remain_visible_on_white(n_users):
     """Keep contribution series distinguishable and visible against the chart background."""

@@ -4,6 +4,7 @@ Copyright (C) 2020-2021 Jiri Borovec <...>
 
 import logging
 import os
+from typing import Literal
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -50,7 +51,7 @@ def analyze(
     min_contribution: int = 3,
     offline: bool = True,
     users_summary: list[str] | None = None,
-    user_comments: list[str] | None = None,
+    user_comments: list[Literal["D", "W", "M", "Y", "issue", "pr", "all"]] | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
     figure_format: str = "pdf",
