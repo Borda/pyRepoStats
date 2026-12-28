@@ -355,11 +355,6 @@ see https://developer.github.com/v3/#rate-limiting
             ]
         return comments
 
-
-def _is_pull_request(item: dict) -> bool:
-    """Identify pull requests by the ticket path at the end of the GitHub URL."""
-    return item["html_url"].endswith(f"/pull/{item['number']}")
-
     def fetch_dependents(self, dependent_type: str = "REPOSITORY") -> list[dict]:
         """Fetch repositories that depend on this repository.
 
@@ -370,6 +365,11 @@ def _is_pull_request(item: dict) -> bool:
             List of dependent repositories with stars and forks information
         """
         return fetch_dependents_impl(self.repo_name, dependent_type=dependent_type, timeout=self.REQUEST_TIMEOUT)
+
+
+def _is_pull_request(item: dict) -> bool:
+    """Identify pull requests by the ticket path at the end of the GitHub URL."""
+    return item["html_url"].endswith(f"/pull/{item['number']}")
 
 
 def _unique_list(arr) -> list:
