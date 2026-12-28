@@ -1,5 +1,5 @@
 site_name: Repository Stats
-site_description: Per-user contribution statistics and timelines for GitHub issues and pull requests
+site_description: Per-user contribution reports for GitHub repositories, and a GitHub Action that charts stars, Used by and PyPI downloads
 site_url: https://borda.github.io/pyRepoStats/
 repo_url: https://github.com/Borda/pyRepoStats
 repo_name: Borda/pyRepoStats
@@ -43,9 +43,14 @@ watch:
 
 nav:
   - Home: index.md
-  - Getting started: getting-started.md
-  - Authentication: authentication.md
-  - How it works: how-it-works.md
-  - Usage: usage.md
-  - Reference: reference.md
+  - Contribution reports:
+      - Getting started: getting-started.md
+      - Authentication: authentication.md
+      - How it works: how-it-works.md
+      - Usage: usage.md
+      - Reference: reference.md
+  - Repo stats action:
+      - Overview: action.md
+      - Publishing: action-publishing.md
+  - Upgrading: upgrading.md
   - Contributing: contributing.md

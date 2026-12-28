@@ -24,6 +24,10 @@ Linting and formatting are pinned in `.pre-commit-config.yaml`, run them with `p
 - **Prune overengineering.** Do not add helpers, abstractions or cases that protect nothing new, and remove the ones you find.
 - **Parse XML with `defusedxml`**, not `xml.etree.ElementTree`.
 
+## Releasing
+
+The examples pin the action to a release tag. Update them together with the version in `src/repo_stats/__about__.py`; `git grep -n "pyRepoStats.*@v"` lists every place.
+
 ## Building these docs
 
 ```bash
