@@ -14,4 +14,4 @@ The `gh` route is the recommended one. After a single `gh auth login` there is n
 
 > **Warning**
 >
-> Prefer the `gh` login or an environment variable over `--auth_token`. A token typed on the command line can appear in your shell history and be visible to other users in the process list.
+> Prefer the `gh` login or an environment variable over `--auth_token`. A token typed on the command line can appear in your shell history and be visible to other users in the process list. The same goes for a token in an options file: keep it out of files you share. `--print_config` hides the token.
