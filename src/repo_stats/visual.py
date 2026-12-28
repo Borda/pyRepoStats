@@ -49,7 +49,7 @@ def draw_comments_timeline(
 
     if df_comments.empty:
         logging.error("You have passed empty DataFrame, so also empty Figure is returned.")
-        return fig
+        return fig, {}
 
     # show the cumulative chart
     df_comments.plot(
