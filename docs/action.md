@@ -8,7 +8,7 @@ A sample, drawn from made-up numbers:
 
 The live file of this project, which arrives as a pull request from its own [workflow](https://github.com/Borda/pyRepoStats/blob/main/.github/workflows/repo-stats.yml):
 
-![Repo stats of this repository](https://raw.githubusercontent.com/Borda/pyRepoStats/main/assets/repo-stats.svg)
+![Repo stats of this repository](images/repo-stats.svg)
 
 ## Quick start
 
