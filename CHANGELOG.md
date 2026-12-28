@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file.
 ### 🌱 Changed
 
 - The README is a short overview. The guide to the repo stats action moved to the documentation site, next to a new page on upgrading from v0.1.7. The input descriptions of the action now state the default title, what a missing package shows, when `history-limit` applies, and that a solid `background` replaces `theme`.
+- Lowest supported versions are now stated, and a CI job runs the tests with them: `pandas` 2.2.2 (2.0 never worked with the required `numpy` 2), `matplotlib` 3.9, `tabulate` 0.9, `tqdm` 4.66, `packaging` 22, `jsonargparse` 4.40 and `requests` 2.32.
 - The user summary lists people who only commented, not only those who opened an issue or pull request. Users with equal numbers are sorted by name.
 
 ### 🔧 Fixed
@@ -19,6 +20,8 @@ All notable changes to this project are documented in this file.
 - `scrape` saves the finished items when a request times out or fails, and the next run fetches only the unfinished ones. One failed item no longer stops the others. After three connection failures in a row, or at a request limit that takes more than a minute to reset, the run stops asking and saves what it has. v0.2.0 waited up to an hour for the reset with nothing saved.
 - An interruption while the cache is saved no longer leaves a broken file; the old cache stays in place.
 - `--print_config` shows `**********` instead of the value of `--auth_token`.
+- `publish-stats.yml` ignores an update branch that is left over from a merged or closed pull request, so it no longer brings back old numbers. It stops with an error when the update branch has an open pull request into another branch, because the run would mix the two histories. Set another `branch` for each branch you run on.
+- `publish-stats.yml` accepts other spellings of `output`, such as `assets//repo-stats.svg`, without losing the history that waits in the pull request.
 
 ## [v0.2.0] — 2026-12-28
 

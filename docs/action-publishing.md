@@ -4,7 +4,7 @@ How to run the [repo stats action](action.md) on a schedule and where to put the
 
 ## Reusable workflow
 
-[publish-stats.yml](https://github.com/Borda/pyRepoStats/blob/main/.github/workflows/publish-stats.yml) records the stats and keeps one pull request open with the newest SVG. Merge it whenever the default branch should catch up; later runs continue from the version that is not merged yet.
+[publish-stats.yml](https://github.com/Borda/pyRepoStats/blob/main/.github/workflows/publish-stats.yml) records the stats and keeps one pull request open with the newest SVG. Merge it whenever the default branch should catch up; later runs continue from the version in the open pull request. Once that pull request is merged or closed, they continue from the file on the branch the workflow runs on. To run the workflow on several branches, give each its own `branch` input: a run stops with an error when the update branch has an open pull request into another branch.
 
 ```yaml
 name: Repo stats

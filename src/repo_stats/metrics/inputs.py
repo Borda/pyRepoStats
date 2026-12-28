@@ -28,6 +28,8 @@ from repo_stats.metrics.common import (
 from repo_stats.metrics.render import DEFAULT_COLORS, Presentation
 
 ENV_PREFIX = "REPO_STATS_"
+#: Test seam: the date a run takes as today, for the action, which has no input for it.
+ENV_TEST_TODAY = "REPO_STATS_TEST_TODAY"
 DEFAULT_OUTPUT = "assets/repo-stats.svg"
 MAX_TITLE_LENGTH = 80
 MAX_COLORS_LENGTH = 500
@@ -92,7 +94,7 @@ def build_parser(env: Mapping[str, str]) -> argparse.ArgumentParser:
         parser.add_argument(
             f"--{name}", nargs="?", const="true", default=env.get(ENV_PREFIX + name.upper().replace("-", "_"), "")
         )
-    parser.add_argument("--today", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--today", default=env.get(ENV_TEST_TODAY, ""), help=argparse.SUPPRESS)
     return parser
 
 
@@ -258,7 +260,7 @@ def parse_options(argv: Sequence[str] | None, env: Mapping[str, str]) -> Options
 
 
 def _today(value: str) -> date | None:
-    """Parse the hidden ``--today YYYY-MM-DD`` option; empty means the current UTC date."""
+    """Parse the hidden ``--today YYYY-MM-DD`` option or its test variable; empty means the current UTC date."""
     if not value:
         return None
     try:
