@@ -27,13 +27,15 @@ def step_script(name: str) -> str:
 
 def run(command: list[str], cwd: Path, **env: str) -> str:
     """Run a command that must succeed, without the git configuration of this machine, and return its output."""
+    # an inherited `GIT_DIR` or `GIT_INDEX_FILE`, as a hook gets them, would point git at the repository of the caller
+    inherited = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     git_env = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     for role in ("AUTHOR", "COMMITTER"):
         git_env |= {f"GIT_{role}_NAME": "bot", f"GIT_{role}_EMAIL": "bot@example.com"}
     return subprocess.run(
         command,
         cwd=cwd,
-        env={**os.environ, **git_env, **env},
+        env={**inherited, **git_env, **env},
         stdout=subprocess.PIPE,
         encoding="utf-8",
         timeout=TIMEOUT_SECONDS,
@@ -78,7 +80,42 @@ def test_check_step_reports_normalized_path_and_literal_pathspec(tmp_path: Path)
         SVG="./:x.svg",
         GITHUB_OUTPUT=str(outputs),
     )
-    assert outputs.read_text(encoding="utf-8").splitlines()[1::3] == [":x.svg", ":(literal):x.svg"]
+    written = re.findall(r"^(\w+)<<(\S+)\n(.*?)\n\2$", outputs.read_text(encoding="utf-8"), re.M | re.S)
+    assert {name: value for name, _, value in written} == {"path": ":x.svg", "pathspec": ":(literal):x.svg"}
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("leftover", [pytest.param(False, id="no-branch"), pytest.param(True, id="leftover-branch")])
+def test_file_merged_after_checkout_is_continued(tmp_path: Path, leftover: bool) -> None:
+    """A pull request merged between the checkout and this step keeps its periods."""
+    origin, checkout, tools = tmp_path / "origin", tmp_path / "stats", tmp_path / "tools"
+    origin.mkdir()
+    run(["git", "init", "-q", "-b", "main"], origin)
+    (origin / "x.svg").write_text("old", encoding="utf-8")
+    run(["git", "add", "x.svg"], origin)
+    run(["git", "commit", "-q", "-m", "old"], origin)
+    run(["git", "clone", "-q", str(origin), str(checkout)], tmp_path)
+    (origin / "x.svg").write_text("merged", encoding="utf-8")
+    run(["git", "commit", "-q", "-am", "merged"], origin)
+    pulls = ""
+    if leftover:
+        run(["git", "branch", "repo-stats-update"], origin)
+        pulls = "closed\tmain\t" + run(["git", "rev-parse", "repo-stats-update"], origin)
+    tools.mkdir()
+    (tools / "gh").write_text(f"#!/bin/sh\nprintf '%s' '{pulls}'\n", encoding="utf-8")
+    (tools / "gh").chmod(0o755)
+
+    run(
+        ["bash", "-c", step_script("Continue from the SVG")],
+        checkout,
+        PATH=os.pathsep.join([str(tools), os.environ["PATH"]]),
+        BASE="main",
+        BRANCH="repo-stats-update",
+        SVG="x.svg",
+        GITHUB_REPOSITORY="acme/widget",
+        GITHUB_REPOSITORY_OWNER="acme",
+    )
+    assert (checkout / "x.svg").read_text(encoding="utf-8") == "merged"
 
 
 @POSIX_ONLY

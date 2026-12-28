@@ -98,10 +98,19 @@ jobs:
           SVG: ${{ steps.target.outputs.path }}
         run: |
           set -euo pipefail
+          # a pending pull request can be merged after the checkout, so the file to continue from is taken as it is now
+          continue_from_base() {
+            current=$(git ls-remote --heads origin "refs/heads/$BASE") # empty when the run started from a tag
+            if [ -n "$current" ]; then
+              git fetch -q --no-tags --depth=1 origin "refs/heads/$BASE"
+              git reset -q --hard FETCH_HEAD
+            fi
+            exit 0
+          }
           found=0
           tip=$(git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" | cut -f1) || found=$?
           if [ "$found" -eq 2 ]; then
-            exit 0 # no update is pending, so the current branch holds the newest file
+            continue_from_base # no update is pending, so the current branch holds the newest file
           elif [ "$found" -ne 0 ]; then
             echo "::error::could not look up the branch $BRANCH"
             exit "$found"
@@ -118,7 +127,7 @@ jobs:
           fi
           if ! grep -q "^open" <<< "$pulls" && grep -q "^closed.*$tip\$" <<< "$pulls"; then
             echo "$BRANCH is left over from a merged or closed pull request, continuing from the file on $BASE"
-            exit 0
+            continue_from_base
           fi
           git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH"
           if git cat-file -e "FETCH_HEAD:$SVG" 2> /dev/null; then

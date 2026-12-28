@@ -125,10 +125,12 @@ def test_literal_pathspec_stages_only_named_file(tmp_path: Path, name: str) -> N
     """Each name also matches ``x.svg`` when Git reads it as a pattern, so a plain path would stage that file."""
     (tmp_path / "x.svg").write_text("other", encoding="utf-8")
     (tmp_path / name).write_text("stats", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(tmp_path)], timeout=60, check=True)
+    # without inherited `GIT_*`, as a hook gets them, so that git cannot write to the repository of the caller
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    subprocess.run(["git", "init", "-q", str(tmp_path)], env=env, timeout=60, check=True)
     git = ["git", "-C", str(tmp_path)]
-    subprocess.run([*git, "add", "--", literal_pathspec(name)], timeout=60, check=True)
-    assert subprocess.check_output([*git, "ls-files", "-z"], timeout=60) == f"{name}\0".encode()
+    subprocess.run([*git, "add", "--", literal_pathspec(name)], env=env, timeout=60, check=True)
+    assert subprocess.check_output([*git, "ls-files", "-z"], env=env, timeout=60) == f"{name}\0".encode()
 
 
 @pytest.mark.parametrize(
