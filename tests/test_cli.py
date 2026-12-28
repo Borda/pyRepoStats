@@ -11,6 +11,7 @@ import pytest
 
 from repo_stats.__main__ import cli_main
 from repo_stats.cli import analyze
+from repo_stats.data_io import convert_date
 from repo_stats.visual import draw_comments_timeline
 
 
@@ -35,6 +36,39 @@ def test_importing_cli_keeps_caller_display_setting():
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120)
     assert done.stdout.strip() == "7"
+
+
+@pytest.mark.parametrize(
+    ("cli_args", "description"),
+    [
+        ("--help", "Scrape repository data from GitHub."),
+        ("--help", "Analyze repository data."),
+        ("analyze --help", "Define beginning time period."),
+    ],
+)
+def test_help_describes_commands_and_options(cli_args, description, capsys):
+    """The help shows the docstring texts, with only the declared dependencies installed."""
+    with pytest.raises(SystemExit, match="^0$"):
+        run_cli(cli_args)
+    # the parser wraps the text by the terminal width
+    assert description in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.parametrize("date", ["garbage", "2023-13-45", "9" * 30])
+def test_invalid_date_is_ignored_with_warning(date):
+    """Unparsable text, an impossible date and an out-of-bounds one all count as no date."""
+    with pytest.warns(UserWarning, match=f"invalid date format for input: {date}"):
+        assert convert_date(date) is None
+
+
+@mock.patch("repo_stats.cli.SHOW_FIGURES", False)
+def test_analysis_finishes_with_invalid_date(temp_output_with_cache):
+    """An invalid time bound warns and leaves the analysis without that bound."""
+    with pytest.warns(UserWarning, match="invalid date format for input: garbage"):
+        run_cli(
+            f"analyze Borda/pyRepoStats --output_path {temp_output_with_cache} --date_from garbage --users_summary+ all"
+        )
+    assert Path(temp_output_with_cache, "github_Borda-pyRepoStats_users-summary.csv").is_file()
 
 
 @pytest.mark.parametrize(

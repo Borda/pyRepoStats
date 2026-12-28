@@ -20,7 +20,7 @@ dependencies = [
     "matplotlib",
     "tqdm",
     "packaging",
-    "jsonargparse",
+    "jsonargparse[signatures]",
 ]
 classifiers = [
     "Environment :: Console",

@@ -143,6 +143,23 @@ repostat analyze --help
 
 - **Figure format**: `--figure_format png` (or `svg`) changes the saved figure type, the default is `pdf`.
 
+- **Options file**: `--config` reads the options of `analyze` from a YAML file, with the option names as keys. An option given after `--config` overrides the file, and one with a `+` adds to its list. For example, save this as `analyze.yaml`:
+
+  ```yaml
+  output_path: ./stats
+  min_contribution: 1
+  users_summary:
+    - merged PRs
+    - opened issues
+  user_comments:
+    - M
+  figure_format: png
+  ```
+
+  ```bash
+  repostat analyze Borda/pyRepoStats --config analyze.yaml
+  ```
+
 ### Example output
 
 An illustrative monthly timeline with sample contribution counts:

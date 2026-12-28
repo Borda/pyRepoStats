@@ -12,7 +12,6 @@ from warnings import warn
 
 import pandas as pd
 from packaging.version import Version
-from pandas.errors import ParserError
 
 from repo_stats import __version__
 
@@ -111,7 +110,7 @@ def convert_date(date: Any):
         return None
     try:
         date = pd.to_datetime(date)
-    except ParserError:
+    except ValueError:  # parsing and out-of-bounds errors of pandas are both its subclasses
         warn(f"Unrecognised/invalid date format for input: {date}")
         date = None
     # need to set TimeZone for comparison
