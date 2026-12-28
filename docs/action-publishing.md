@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v0.2.0
+    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v0.2.1
     with:
       package: <PyPI project name> # optional
 ```
@@ -61,7 +61,7 @@ git push origin repo-stats
         with:
           ref: repo-stats
       - id: stats
-        uses: Borda/pyRepoStats@v0.2.0
+        uses: Borda/pyRepoStats@v0.2.1
         with:
           output: repo-stats.svg
 ```
@@ -70,9 +70,12 @@ Embed it through the raw URL of the file on that branch: `https://raw.githubuser
 
 ### Two jobs
 
-Use it to keep the write token away from the step that fetches. The first job needs only `contents: read`, and the second job, which has `contents: write`, only copies the file and pushes it. The second job checks out the commit the first one started from, so the push fails instead of overwriting a branch that moved in between.
+Use it to keep the write token away from the step that fetches. The first job needs only `contents: read`, and the second job, which has `contents: write`, only copies the file and pushes it. The second job checks out the branch and stops when it moved since the first job started, instead of overwriting the newer commits. Set the path of the SVG once, in the workflow-level `env`; both jobs read it from there.
 
 ```yaml
+env:
+  SVG: assets/repo-stats.svg
+
 jobs:
   generate:
     runs-on: ubuntu-latest
@@ -80,7 +83,6 @@ jobs:
       contents: read
     outputs:
       changed: ${{ steps.stats.outputs.changed }}
-      path: ${{ steps.stats.outputs.path }}
       sha: ${{ steps.sha.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
@@ -90,12 +92,14 @@ jobs:
       - id: sha
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - id: stats
-        uses: Borda/pyRepoStats@v0.2.0
+        uses: Borda/pyRepoStats@v0.2.1
+        with:
+          output: ${{ env.SVG }}
       - if: steps.stats.outputs.changed == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: repo-stats
-          path: ${{ steps.stats.outputs.path }}
+          path: ${{ env.SVG }}
   publish:
     needs: generate
     if: needs.generate.outputs.changed == 'true'
@@ -105,15 +109,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.generate.outputs.sha }}
+          ref: ${{ github.ref_name }}
       - uses: actions/download-artifact@v8
         with:
           name: repo-stats
           path: ${{ runner.temp }}/repo-stats
       - env:
-          SVG: ${{ needs.generate.outputs.path }}
           BRANCH: ${{ github.ref_name }}
+          BASE: ${{ needs.generate.outputs.sha }}
         run: |
+          [ "$(git rev-parse HEAD)" = "$BASE" ] || { echo "::error::the branch moved, run the workflow again"; exit 1; }
           mkdir -p "$(dirname "$SVG")"
           cp "$RUNNER_TEMP/repo-stats/$(basename "$SVG")" "$SVG"
           git config user.name "github-actions[bot]"

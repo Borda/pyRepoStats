@@ -63,7 +63,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v0.2.0
+    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v0.2.1
     with:
       package: <PyPI project name> # optional
 ```
