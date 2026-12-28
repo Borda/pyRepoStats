@@ -149,10 +149,25 @@ jobs:
           output: out/badcolors.svg
           colors: '{"stars": "red", "forks": "blue"}'
 
+      - name: Keep a copy of the file from before the failing run
+        run: cp out/stats.svg stats-before.svg
+
+      # the upstream answers this token with HTTP 500 for the stars, so the run fails after its inputs were accepted
+      - id: nostars
+        continue-on-error: true
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          package: acme-widget
+          output: out/stats.svg
+          token: broken-upstream-token
+
       - name: Check what the runs reported and left behind
         env:
           REFUSED: ${{ steps.refused.outcome }}
           BADCOLORS: ${{ steps.badcolors.outcome }}
+          NOSTARS: ${{ steps.nostars.outcome }}
+          NOSTARS_CHANGED: ${{ steps.nostars.outputs.changed }}
           FIRST: ${{ steps.first.outputs.changed }}
           FIRST_PATH: ${{ steps.first.outputs.path }}
           SECOND: ${{ steps.second.outputs.changed }}
@@ -170,3 +185,6 @@ jobs:
           test ! -e out/refused.svg
           test "$BADCOLORS" = failure
           test ! -e out/badcolors.svg
+          test "$NOSTARS" = failure
+          test "$NOSTARS_CHANGED" != true
+          cmp stats-before.svg out/stats.svg

@@ -5,7 +5,7 @@ Usage: ``python3 tests/action_upstream.py PORT_FILE``. The server listens on a f
 is killed. The standard library is enough, so a runner needs no install.
 
 The repository has 100 stars, or 101 for a request carrying the token ``stand-in-token``, so the job can tell that the
-token input reached the run.
+token input reached the run. A request carrying the token ``broken-upstream-token`` gets HTTP 500 for the repository.
 """
 
 import json
@@ -31,7 +31,7 @@ class Handler(BaseHTTPRequestHandler):
     """Answer the three requests a run makes."""
 
     def do_GET(self) -> None:  # name fixed by the base class
-        """Serve a body by path, or 404."""
+        """Serve a body by path, 404 for an unknown path, or 500 for the token that breaks the repository."""
         path = self.path.split("?")[0]
         stars = 101 if self.headers.get("Authorization") == "Bearer stand-in-token" else 100
         bodies = {
@@ -47,7 +47,10 @@ class Handler(BaseHTTPRequestHandler):
             DEPENDENTS: f'<a href="{DEPENDENTS}?dependent_type=REPOSITORY">7 Repositories</a>',
         }
         body = bodies.get(path)
-        self.send_response(200 if body is not None else 404)
+        status = 200 if body is not None else 404
+        if path.startswith("/repos/") and self.headers.get("Authorization") == "Bearer broken-upstream-token":
+            status, body = 500, "broken"
+        self.send_response(status)
         self.send_header("Content-Length", str(len((body or "").encode())))
         self.end_headers()
         self.wfile.write((body or "").encode())
