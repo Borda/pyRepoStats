@@ -8,6 +8,7 @@ All notable changes to this project are documented in this file.
 
 - The README is a short overview. The guide to the repo stats action moved to the documentation site, next to a new page on upgrading from v0.1.7. The input descriptions of the action now state the default title, what a missing package shows, when `history-limit` applies, and that a solid `background` replaces `theme`.
 - Lowest supported versions are now stated, and a CI job runs the tests with them: `pandas` 2.2.2 (2.0 never worked with the required `numpy` 2), `matplotlib` 3.9, `tabulate` 0.9, `tqdm` 4.66, `packaging` 22, `jsonargparse` 4.40 and `requests` 2.32.
+- The commit and the pull request of `publish-stats.yml` name the recorded ISO week, such as `docs: update repo stats 2026/52`.
 - The user summary lists people who only commented, not only those who opened an issue or pull request. Users with equal numbers are sorted by name.
 
 ### 🔧 Fixed

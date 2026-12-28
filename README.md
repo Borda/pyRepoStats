@@ -47,7 +47,7 @@ Read on: [getting started](docs/getting-started.md) · [authentication](docs/aut
 
 ## Repo stats action
 
-![Repo stats of this repository](docs/images/repo-stats.svg)
+![Repo stats of this repository](https://raw.githubusercontent.com/Borda/pyRepoStats/repo-stats/repo-stats.svg)
 
 The file holds its own history, so no other storage is needed. This workflow updates it and keeps one pull request open with the newest version:
 
