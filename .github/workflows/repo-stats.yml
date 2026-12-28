@@ -41,10 +41,10 @@ jobs:
         working-directory: stats
         env:
           SVG: ${{ steps.stats.outputs.path }}
+          WEEK: ${{ steps.stats.outputs.week }} # the ISO week that the file records last
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git --literal-pathspecs add -- "${SVG#stats/}"
-          week=$(date -u -d "7 days ago" +%G/%V) # the ISO week that the run records: the last completed one
-          git commit -m "docs: update repo stats $week"
+          git commit -m "docs: update repo stats $WEEK"
           git push

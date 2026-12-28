@@ -23,7 +23,7 @@ on:
         type: string
         default: ""
       output:
-        description: Path of the SVG in the repository. An existing file there is the history the run continues.
+        description: Path of the SVG in the repository, without a comma. An existing file there is the history the run continues.
         type: string
         default: assets/repo-stats.svg
       branch:
@@ -61,9 +61,11 @@ jobs:
       - name: 📥 Checkout the repository of the caller
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.ref }} # the branch tip: a late run or a rerun must not continue from the older event commit
           path: stats
 
-      # one spelling for all steps below: git does not find `assets//x.svg` where the action writes `assets/x.svg`
+      # one spelling for all steps below: git does not find `assets//x.svg` where the action writes `assets/x.svg`;
+      # the pathspec keeps git from reading a name such as `:x.svg` or `x*.svg` as a pattern for other files
       - name: 🧭 Check and normalize the output path
         id: target
         env:
@@ -75,13 +77,14 @@ jobs:
 
           sys.path.insert(0, "repo-stats-action/src")
           from repo_stats.metrics.common import MetricsError
-          from repo_stats.metrics.output import resolve_output, set_outputs, workspace_root
+          from repo_stats.metrics.output import literal_pathspec, resolve_output, set_outputs, workspace_root
 
           try:
               _, path = resolve_output(os.environ["SVG"], workspace_root({"GITHUB_WORKSPACE": "stats"}))
+              pathspec = literal_pathspec(path)
           except MetricsError as error:
               sys.exit(f"::error::{error}")
-          set_outputs(os.environ, {"path": path})
+          set_outputs(os.environ, {"path": path, "pathspec": pathspec})
           PY
 
       # The branch holds history that no later run can fetch again, so it is ignored only when it is a leftover: its last
@@ -95,10 +98,19 @@ jobs:
           SVG: ${{ steps.target.outputs.path }}
         run: |
           set -euo pipefail
+          # a pending pull request can be merged after the checkout, so the file to continue from is taken as it is now
+          continue_from_base() {
+            current=$(git ls-remote --heads origin "refs/heads/$BASE") # empty when the run started from a tag
+            if [ -n "$current" ]; then
+              git fetch -q --no-tags --depth=1 origin "refs/heads/$BASE"
+              git reset -q --hard FETCH_HEAD
+            fi
+            exit 0
+          }
           found=0
           tip=$(git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" | cut -f1) || found=$?
           if [ "$found" -eq 2 ]; then
-            exit 0 # no update is pending, so the current branch holds the newest file
+            continue_from_base # no update is pending, so the current branch holds the newest file
           elif [ "$found" -ne 0 ]; then
             echo "::error::could not look up the branch $BRANCH"
             exit "$found"
@@ -107,30 +119,28 @@ jobs:
           pulls=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" --paginate \
             -f state=all -f per_page=100 -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
             --jq ".[] | select(.head.repo.full_name == \"$GITHUB_REPOSITORY\") | [.state, .base.ref, .head.sha] | @tsv")
-          other=$(awk -F '\t' -v base="$BASE" '$1 == "open" && $2 != base { print $2; exit }' <<< "$pulls")
+          # the empty strings make awk compare text: it would take the branches 3.1 and 3.10 for equal numbers
+          other=$(awk -F '\t' -v base="$BASE" '$1 == "open" && ($2 "") != (base "") { print $2; exit }' <<< "$pulls")
           if [ -n "$other" ]; then
             echo "::error::$BRANCH has an open pull request into $other; set another branch input for runs on $BASE"
             exit 1
           fi
           if ! grep -q "^open" <<< "$pulls" && grep -q "^closed.*$tip\$" <<< "$pulls"; then
             echo "$BRANCH is left over from a merged or closed pull request, continuing from the file on $BASE"
-            exit 0
+            continue_from_base
           fi
           git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH"
           if git cat-file -e "FETCH_HEAD:$SVG" 2> /dev/null; then
-            git checkout FETCH_HEAD -- "$SVG"
+            git --literal-pathspecs checkout FETCH_HEAD -- "$SVG"
           fi
 
       - name: 📈 Record the stats
+        id: stats
         uses: ./repo-stats-action
         with:
           package: ${{ inputs.package }}
           title: ${{ inputs.title }}
           output: stats/${{ steps.target.outputs.path }}
-
-      - name: 📅 Name the week that the run records, the last completed one
-        id: period
-        run: echo "week=$(date -u -d '7 days ago' +%G/%V)" >> "$GITHUB_OUTPUT"
 
       - name: 📬 Commit, push and keep a pull request open
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
@@ -138,8 +148,8 @@ jobs:
           path: stats
           token: ${{ secrets.token || github.token }}
           branch: ${{ inputs.branch }}
-          add-paths: ${{ steps.target.outputs.path }}
+          add-paths: ${{ steps.target.outputs.pathspec }}
           author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
-          commit-message: "docs: update repo stats ${{ steps.period.outputs.week }}"
-          title: "docs: update repo stats ${{ steps.period.outputs.week }}"
+          commit-message: "docs: update repo stats ${{ steps.stats.outputs.week }}"
+          title: "docs: update repo stats ${{ steps.stats.outputs.week }}"
           body: "Updated `${{ steps.target.outputs.path }}` from the repo stats workflow. Later runs update this pull request."

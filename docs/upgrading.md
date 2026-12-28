@@ -34,9 +34,10 @@ For example, this call of v0.1.7 downloads and reports in one step:
 repostat -gh owner/name -o ./stats -n 5 --users_summary "merged PRs" "opened issues" --user_comments W
 ```
 
-It becomes:
+It becomes the lines below. The output folder must exist, because neither command creates it:
 
 ```bash
+mkdir -p ./stats
 repostat scrape owner/name --output_path ./stats
 repostat analyze owner/name --output_path ./stats --min_contribution 5 --users_summary+ "merged PRs" --users_summary+ "opened issues" --user_comments+ W
 ```
@@ -55,5 +56,5 @@ This concerns only an SVG from the earlier weekly metrics script. The action ado
 
 1. Keep a copy of the file. The action rewrites it in the new layout, and the copy is the only way back.
 1. Set `frequency: week`, which is the default, and set `package` to the package the file was recorded for. Any other value stops the run and leaves the file as it is.
-1. Run the action. Every period keeps its dates, stars and Used by count. Downloads are calculated again for each period that PyPI Stats still covers, so those numbers can change; older ones stay.
+1. Run the action. Every period keeps its dates and stars. The Used by counts stay too, with one exception: when the file already holds the latest completed week, that week gets the count that this run reads. Downloads are calculated again for each period that PyPI Stats still covers, so those numbers can change; older ones stay.
 1. Check the result before you delete the copy. The [history limit](action.md#history-limit) is not applied in this run, but it is from the next new period on, and drops the oldest periods above it. Raise `history-limit` first if you want to keep them.

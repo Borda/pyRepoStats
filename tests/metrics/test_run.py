@@ -22,7 +22,9 @@ from conftest import (
 )
 
 from repo_stats.metrics import main
-from repo_stats.metrics.common import MetricsError
+from repo_stats.metrics.common import Frequency, MetricsError
+from repo_stats.metrics.render import Presentation, render_svg
+from repo_stats.metrics.state import State
 
 # 2026-11-18 is a Wednesday: the latest completed week is Mon 2026-11-09 to Sun 2026-11-15.
 WEEK1 = date(2026, 11, 9)
@@ -31,7 +33,7 @@ WEEK1 = date(2026, 11, 9)
 def test_first_run_writes_baseline_and_reports_change(harness: Harness) -> None:
     harness.script_ok(stars=100)
     assert harness.run(f"--package={PACKAGE}") == 0
-    assert harness.outputs() == {"changed": "true", "path": "assets/repo-stats.svg"}
+    assert harness.outputs() == {"changed": "true", "path": "assets/repo-stats.svg", "week": "2026/46"}
     state = harness.state()
     (record,) = state.history
     assert (record.start, record.stars, record.new_stars, record.used_by) == (WEEK1, 100, None, 7)
@@ -167,6 +169,39 @@ def test_render_only_changes_color_without_any_request(
     assert harness.server.requests == []
     assert "#112233" in harness.read_svg()
     assert harness.state() == before
+
+
+@pytest.mark.parametrize(
+    ("frequency", "today", "week"),
+    [
+        pytest.param("week", "2026-11-16", "2026/46", id="monday-after-period"),
+        pytest.param("week", "2027-01-05", "2026/53", id="iso-year-differs-from-calendar-year"),
+        pytest.param("week", "2026-01-14", "2026/02", id="one-digit-week"),
+        pytest.param("month", "2026-11-18", "2026/44", id="week-of-last-day-of-month"),
+    ],
+)
+def test_week_output_names_iso_week_of_period_end(harness: Harness, frequency: str, today: str, week: str) -> None:
+    """The ``week`` output is the ISO week in which the recorded period ended, with the year of that week."""
+    harness.script_ok()
+    assert harness.run(f"--frequency={frequency}", today=today) == 0
+    assert harness.outputs()["week"] == week
+
+
+def test_render_only_reports_stored_week(harness: Harness) -> None:
+    """A render-only run a month later still names the week in the file, because it records nothing new."""
+    harness.script_ok()
+    assert harness.run(today="2026-11-18") == 0
+    harness.outputs()
+    assert harness.run("--render-only", today="2026-12-16") == 0
+    assert harness.outputs()["week"] == "2026/46"
+
+
+def test_render_only_without_recorded_period_reports_empty_week(harness: Harness) -> None:
+    """A file with an empty history names no week, and the run still succeeds."""
+    state = State(2, Frequency.WEEK, REPO_ID, REPO, None, None, ())
+    harness.write_svg(render_svg(state, Presentation()))
+    assert harness.run("--render-only") == 0
+    assert harness.outputs()["week"] == ""
 
 
 @pytest.mark.parametrize(

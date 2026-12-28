@@ -48,6 +48,7 @@ All inputs of the action are optional.
 | :-------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
 | `changed` | `true` when the run wrote new content; `false` when the result matched the file byte for byte, and the file was then not written at all |
 | `path`    | the file, relative to the workspace                                                                                                     |
+| `week`    | ISO year and week in which the latest recorded period ended, such as `2026/46`; a `render-only` run reads it from the file too          |
 
 ## What the numbers mean
 
@@ -66,11 +67,11 @@ A period in which no run succeeded is a gap, and the next recorded period starts
 
 A color is `#rgb`, `#rrggbb` or one of these names: `black`, `white`, `gray`, `grey`, `silver`, `red`, `crimson`, `orange`, `gold`, `goldenrod`, `yellow`, `green`, `teal`, `cyan`, `blue`, `navy`, `purple`, `magenta`, `pink`, `brown`. `background` also takes `transparent`. Other CSS names, such as `rebeccapurple`, are refused.
 
-With a solid `background`, the text and grid colors follow that background and `theme` has no effect, `auto` included. Leave `background` out or set it to `transparent` when the image should follow the theme of the reader.
+With a solid `background`, the text and grid colors follow that background and `theme` has no effect, `auto` included. The default theme is `light`. When the image should follow the theme of the reader, set `theme: auto` and leave `background` out or set it to `transparent`.
 
 ## Run it locally
 
-The same code runs as a command of the installed package. It writes the SVG to `assets/repo-stats.svg` in the current folder, and `--output` names another file. The options have the names of the inputs below, except the token, which comes from `GITHUB_TOKEN`:
+The same code runs as a command of the installed package. It writes the SVG to `assets/repo-stats.svg` in the current folder, and `--output` names another file. The options have the names of the inputs above, except the token, which comes from `GITHUB_TOKEN`:
 
 ```bash
 python -m repo_stats.metrics --repository Borda/pyRepoStats
@@ -81,7 +82,7 @@ python -m repo_stats.metrics --repository Borda/pyRepoStats
 - The file is the state: check out the branch that holds it before the run. A file in the earlier weekly-metrics layout (schema 1) can be [adopted](upgrading.md#repo-stats-svg-with-schema-1).
 - A changed `frequency`, or a `package` that changes while downloads are recorded, stops the run and names writing to a new `output`. A file that cannot be read stops the run and is never overwritten.
 - GitHub offers no API for the Used by count, so it is read from the dependents page of the repository. When that page cannot be read, a new period stores the count as missing and the run warns, while a rerun of a recorded period keeps the count it has; the same holds for downloads, and stars are still recorded.
-- PyPI Stats leaves out days without downloads. Such a day counts as zero when a later day has a row; a day after the last row is not published yet, so a period that reaches past it has no total until a later run.
+- PyPI Stats leaves out days without downloads. Such a day counts as zero when it lies between the first and the last row of the response. A day after the last row is not published yet, so a period that reaches past it has no total until a later run. A new period that begins before the first row gets no total either, because the response does not cover all of its days.
 - `theme: auto` was checked in Chromium, where the image follows the light or dark theme of the page, on GitHub too. Other browsers were not checked and may ignore the page theme; pick `light` or `dark` when every reader must see the same image.
 - The raw URL of a file in a private repository answers 404 to a reader without access, so embed it that way for public repositories only.
 - GitHub can disable scheduled workflows of a repository without recent activity. Keep `workflow_dispatch` in the workflow and re-enable it on the Actions tab if it was disabled.
