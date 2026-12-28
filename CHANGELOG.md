@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### ⚠️ Breaking Changes
+
+- Python imports only, the command line is unchanged: `repo_stats.host` and `repo_stats.github` are now the package `repo_stats.hosts`, which exports `Host` and `GitHub`. The methods `Host.print_users_summary` and `Host.show_user_comments` are functions of `repo_stats.report` that take the host as first argument.
+
 ### 🌱 Changed
 
 - The README is a short overview. The guide to the repo stats action moved to the documentation site, next to a new page on upgrading from v0.1.7. The input descriptions of the action now state the default title, what a missing package shows, when `history-limit` applies, and that a solid `background` replaces `theme`.

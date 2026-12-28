@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from repo_stats.hosts import GitHub
+from repo_stats.report import show_user_comments
 from repo_stats.stats import compute_user_comment_timeline, compute_users_summary
 from repo_stats.visual import draw_comments_timeline
 
@@ -58,7 +59,7 @@ def issue_comments(tmp_path):
 
 def test_no_matching_comments_skips_report(issue_comments, tmp_path, caplog):
     """An unmatched parent type produces a warning and no files."""
-    assert issue_comments.show_user_comments(parent_type="pr") is None
+    assert show_user_comments(issue_comments, parent_type="pr") is None
     assert not list(tmp_path.iterdir())
     assert any(record.levelno == logging.WARNING for record in caplog.records)
 
@@ -66,7 +67,7 @@ def test_no_matching_comments_skips_report(issue_comments, tmp_path, caplog):
 def test_below_minimum_writes_only_csv(issue_comments, tmp_path, caplog):
     """Keep all contributions in the CSV without opening a figure."""
     before = plt.get_fignums()
-    csv_path, figure_path = issue_comments.show_user_comments(freq="M")
+    csv_path, figure_path = show_user_comments(issue_comments, freq="M")
     assert figure_path is None
     assert list(tmp_path.iterdir()) == [Path(csv_path)]
     assert pd.read_csv(csv_path, index_col=0).to_dict() == {"amy": {"2024-01": 1}}
