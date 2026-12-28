@@ -223,7 +223,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v1
+    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v0.2.0
     with:
       package: <PyPI project name> # optional
 ```
@@ -297,7 +297,7 @@ git push origin repo-stats
         with:
           ref: repo-stats
       - id: stats
-        uses: Borda/pyRepoStats@v1
+        uses: Borda/pyRepoStats@v0.2.0
         with:
           output: repo-stats.svg
 ```
@@ -326,7 +326,7 @@ jobs:
       - id: sha
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - id: stats
-        uses: Borda/pyRepoStats@v1
+        uses: Borda/pyRepoStats@v0.2.0
       - if: steps.stats.outputs.changed == 'true'
         uses: actions/upload-artifact@v7
         with:
@@ -364,6 +364,10 @@ jobs:
 - The file is the state: check out the branch that holds it before the run. A file in the earlier weekly-metrics layout (schema 1) is adopted without losing a period.
 - A changed `frequency`, or a `package` that changes while downloads are recorded, stops the run and names writing to a new `output`. A file that cannot be read stops the run and is never overwritten.
 - GitHub offers no API for the Used by count, so it is read from the dependents page of the repository. When that page cannot be read, a new period stores the count as missing and the run warns, while a rerun of a recorded period keeps the count it has; the same holds for downloads, and stars are still recorded.
+- PyPI Stats leaves out days without downloads. Such a day counts as zero when a later day has a row; a day after the last row is not published yet, so a period that reaches past it has no total until a later run.
+- `theme: auto` was checked in Chromium, where the image follows the light or dark theme of the page, on GitHub too. Other browsers were not checked and may ignore the page theme; pick `light` or `dark` when every reader must see the same image.
+- The raw URL of a file in a private repository answers 404 to a reader without access, so embed it that way for public repositories only.
+- The action installs nothing: it runs on the standard library of the `python3` of the runner (3.12 or newer), and its step takes about one second on a GitHub-hosted runner.
 - GitHub can disable scheduled workflows of a repository without recent activity. Keep `workflow_dispatch` in the workflow and re-enable it on the Actions tab if it was disabled.
 
 ## Development

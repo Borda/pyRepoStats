@@ -25,7 +25,7 @@ jobs:
         with:
           ref: ${{ github.ref_name }} # the branch tip, not the event commit; run on a branch, not on a tag
       - id: stats
-        uses: Borda/pyRepoStats@v1 # pin a full commit SHA in production
+        uses: Borda/pyRepoStats@v0.2.0 # pin a full commit SHA in production
         with:
           output: assets/repo-stats.svg
           package: my-pypi-name # optional
