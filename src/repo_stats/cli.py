@@ -8,6 +8,7 @@ from typing import Literal
 
 import matplotlib.pyplot as plt
 import pandas as pd
+from jsonargparse.typing import SecretStr
 
 from repo_stats.github import GitHub
 from repo_stats.stats import DATETIME_FREQ
@@ -17,9 +18,14 @@ PATH_ROOT = os.path.dirname(os.path.dirname(__file__))
 SHOW_FIGURES = bool(int(os.getenv("SHOW_FIGURE", default=1)))
 
 
+def _unwrap_token(token: SecretStr | str | None) -> str | None:
+    """Reveal CLI secrets only when passing credentials to GitHub."""
+    return token.get_secret_value() if isinstance(token, SecretStr) else token
+
+
 def scrape(
     github_repo: str,
-    auth_token: str | None = None,
+    auth_token: SecretStr | str | None = None,
     output_path: str = PATH_ROOT,
 ):
     """Scrape repository data from GitHub.
@@ -33,7 +39,7 @@ def scrape(
     host = GitHub(
         repo_name=github_repo,
         output_path=output_path,
-        auth_token=auth_token,
+        auth_token=_unwrap_token(auth_token),
         min_contribution=1,  # Default value, not relevant for scraping
     )
 
@@ -46,7 +52,7 @@ def scrape(
 
 def analyze(
     github_repo: str,
-    auth_token: str | None = None,
+    auth_token: SecretStr | str | None = None,
     output_path: str = PATH_ROOT,
     min_contribution: int = 3,
     offline: bool = True,
@@ -78,7 +84,7 @@ def analyze(
     host = GitHub(
         repo_name=github_repo,
         output_path=output_path,
-        auth_token=auth_token,
+        auth_token=_unwrap_token(auth_token),
         min_contribution=min_contribution,
         resolve_auth=not offline,
     )

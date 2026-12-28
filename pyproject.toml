@@ -15,12 +15,13 @@ keywords = ["repository", "stats"]
 dependencies = [
     "numpy >= 2.0",
     "PyGithub >= 2.10.0",
+    "requests >= 2.32",  # its exceptions pass through PyGithub
     "pandas >= 2.0",
     "tabulate",
     "matplotlib",
     "tqdm",
     "packaging",
-    "jsonargparse[signatures]",
+    "jsonargparse[signatures] >= 4.40",
 ]
 classifiers = [
     "Environment :: Console",

@@ -5,11 +5,11 @@ Copyright (C) 2020-2021 Jiri Borovec <...>
 import logging
 import shutil
 import subprocess
-import warnings
 
 import pandas as pd
 from github import Auth, GithubException
 from github import Github as GithubAPI
+from requests.exceptions import RequestException
 from tqdm import tqdm
 
 from repo_stats.host import Host
@@ -31,8 +31,6 @@ class GitHub(Host):
     OS_ENV_AUTH_TOKEN = "GH_API_TOKEN"
     #: variables used by `gh` and GitHub Actions, tried after `GH_API_TOKEN`
     OS_ENV_AUTH_TOKEN_FALLBACKS = ("GITHUB_TOKEN", "GH_TOKEN")
-    #: if you have reached the number of free/allowed requests
-    API_LIMIT_REACHED = False
     #: hint/explanation what happened
     API_LIMIT_MESSAGE = """
 Request failed, probably you have reached free/personal request's limit...
@@ -48,6 +46,8 @@ see https://developer.github.com/v3/#rate-limiting
     )
     #: Wait time for URL reply in seconds
     REQUEST_TIMEOUT = 15
+    #: Items in a row that may fail to connect; PyGithub retries each one for minutes before it gives up
+    MAX_TRANSPORT_FAILURES = 3
 
     def __init__(
         self,
@@ -68,6 +68,8 @@ see https://developer.github.com/v3/#rate-limiting
         auth = Auth.Token(self.auth_token) if self.auth_token else None
         self.github_client = GithubAPI(auth=auth, timeout=self.REQUEST_TIMEOUT, per_page=100)
         self.repo = None
+        #: the host refused further requests in this run
+        self.api_limit_reached = False
 
     def _token_from_cli(self) -> str | None:
         """Reuse the session of `gh auth login`; the token is read in-process and never printed, logged or stored."""
@@ -151,108 +153,68 @@ see https://developer.github.com/v3/#rate-limiting
                     pbar.update(1)
 
         except GithubException as e:
-            if e.status == 403:
+            if e.status in (403, 429):
+                self.api_limit_reached = True
                 logging.error(self.API_LIMIT_MESSAGE)
                 exit(self.API_LIMIT_MESSAGE)
             raise
 
         return items
 
-    def _request_comments(self, issue_number: int) -> list | None:
+    def _request_comments(self, issue_number: int) -> list:
         """Request all comments from the issue life-time."""
-        if GitHub.API_LIMIT_REACHED:
-            return None
-        try:
-            # Lazily initialize repo if needed
-            if self.repo is None:
-                self.repo = self.github_client.get_repo(self.repo_name)
+        issue = self.repo.get_issue(issue_number)
+        comments = []
+        for comment in issue.get_comments():
+            comments.append(
+                {
+                    "user": {"login": comment.user.login} if comment.user else {"login": "unknown"},
+                    "body": comment.body,
+                    "created_at": comment.created_at.isoformat() if comment.created_at else None,
+                    "updated_at": comment.updated_at.isoformat() if comment.updated_at else None,
+                }
+            )
+        return comments
 
-            issue = self.repo.get_issue(issue_number)
-            comments = []
-            for comment in issue.get_comments():
-                comments.append(
-                    {
-                        "user": {"login": comment.user.login} if comment.user else {"login": "unknown"},
-                        "body": comment.body,
-                        "created_at": comment.created_at.isoformat() if comment.created_at else None,
-                        "updated_at": comment.updated_at.isoformat() if comment.updated_at else None,
-                    }
-                )
-            return comments
-        except GithubException as e:
-            if e.status == 403:
-                GitHub.API_LIMIT_REACHED = True
-            return None
-
-    def _request_detail_pr(self, pr_number: int) -> dict | None:
+    def _request_detail_pr(self, pr_number: int) -> dict:
         """Request PR status, in particular we want to distinguish between closed and merged ones."""
-        if GitHub.API_LIMIT_REACHED:
-            return None
-        try:
-            # Lazily initialize repo if needed
-            if self.repo is None:
-                self.repo = self.github_client.get_repo(self.repo_name)
-
-            pr = self.repo.get_pull(pr_number)
-            return {
-                "state": "merged" if pr.merged else pr.state,
-                "merged_at": pr.merged_at.isoformat() if pr.merged_at else None,
-                "url": pr.url,
-                "html_url": pr.html_url,
-            }
-        except GithubException as e:
-            if e.status == 403:
-                GitHub.API_LIMIT_REACHED = True
-            return None
-
-    def _update_detail(self, idx_item: tuple[int, dict]) -> tuple:
-        """Get all needed issue/PR details"""
-        idx, item = idx_item
-        if _is_pull_request(item):
-            detail = self._request_detail_pr(item["number"])
-            if detail is None:
-                return idx, None
-            item.update(detail)
-            # pull review comments for PRs
-            r_comments = self._request_review_comments(item["number"])
-        else:
-            r_comments = []
-        extras = {
-            # pull all comments
-            "comments": self._request_comments(item["number"]),
-            "review_comments": r_comments,
+        pr = self.repo.get_pull(pr_number)
+        return {
+            "state": "merged" if pr.merged else pr.state,
+            "merged_at": pr.merged_at.isoformat() if pr.merged_at else None,
+            "url": pr.url,
+            "html_url": pr.html_url,
         }
-        if any(dl is None for dl in extras.values()):
-            return idx, None
-        # update info
-        item.update(extras)
+
+    def _update_detail(self, idx_item: tuple[str | int, dict]) -> tuple:
+        """Collect the complete item before publishing any PR or comment fields."""
+        idx, item = idx_item
+        if self.repo is None:
+            self.repo = self.github_client.get_repo(self.repo_name)
+
+        number = item["number"]
+        details = {}
+        reviews = []
+        if _is_pull_request(item):
+            details = self._request_detail_pr(number)
+            reviews = self._request_review_comments(number)
+        item.update(details, comments=self._request_comments(number), review_comments=reviews)
         return idx, item
 
-    def _request_review_comments(self, pr_number: int) -> list | None:
+    def _request_review_comments(self, pr_number: int) -> list:
         """Request all review comments from a pull request."""
-        if GitHub.API_LIMIT_REACHED:
-            return None
-        try:
-            # Lazily initialize repo if needed
-            if self.repo is None:
-                self.repo = self.github_client.get_repo(self.repo_name)
-
-            pr = self.repo.get_pull(pr_number)
-            review_comments = []
-            for comment in pr.get_review_comments():
-                review_comments.append(
-                    {
-                        "user": {"login": comment.user.login} if comment.user else {"login": "unknown"},
-                        "body": comment.body,
-                        "created_at": comment.created_at.isoformat() if comment.created_at else None,
-                        "updated_at": comment.updated_at.isoformat() if comment.updated_at else None,
-                    }
-                )
-            return review_comments
-        except GithubException as e:
-            if e.status == 403:
-                GitHub.API_LIMIT_REACHED = True
-            return None
+        pr = self.repo.get_pull(pr_number)
+        review_comments = []
+        for comment in pr.get_review_comments():
+            review_comments.append(
+                {
+                    "user": {"login": comment.user.login} if comment.user else {"login": "unknown"},
+                    "body": comment.body,
+                    "created_at": comment.created_at.isoformat() if comment.created_at else None,
+                    "updated_at": comment.updated_at.isoformat() if comment.updated_at else None,
+                }
+            )
+        return review_comments
 
     @staticmethod
     def __update_issues_queue(issues: dict[str, dict], issues_new: dict[str, dict]) -> list[str]:
@@ -267,29 +229,39 @@ see https://developer.github.com/v3/#rate-limiting
         ]
 
     def _update_details(self, issues: dict[str, dict], issues_new: dict[str, dict]) -> dict[str, dict]:
-        """Pull all exiting details to particular issues."""
-        # filter missing issue or issues which was updated since last time
+        """Refresh changed tickets and keep incomplete items queued for the next scrape."""
+        self.api_limit_reached = False
+        self.outdated = 0
         queue = self.__update_issues_queue(issues, issues_new)
         if not queue:
             logging.info("All issues/PRs are up-to-date")
             return issues
 
-        _queue = [(i, issues_new[i]) for i in queue]
+        transport_failures = 0
+        for idx in tqdm(queue, desc="Fetching/update details"):
+            if not self.api_limit_reached and transport_failures < self.MAX_TRANSPORT_FAILURES:
+                try:
+                    _, issues[idx] = self._update_detail((idx, issues_new[idx]))
+                except GithubException as error:
+                    transport_failures = 0
+                    if error.status in (403, 429):
+                        self.api_limit_reached = True
+                        logging.warning(self.API_LIMIT_MESSAGE)
+                    else:
+                        logging.warning("Failed to fetch #%s: HTTP %s", idx, error.status)
+                except RequestException as error:
+                    # Exception text can contain credentials. Log only the failure type.
+                    logging.warning("Failed to fetch #%s: %s", idx, type(error).__name__)
+                    transport_failures += 1
+                    if transport_failures == self.MAX_TRANSPORT_FAILURES:
+                        logging.warning("Stopping after %s failures in a row.", transport_failures)
+                else:
+                    transport_failures = 0
+                    continue
 
-        # Process items sequentially with PyGithub (avoid multiprocessing complexity with instance methods)
-        for idx_item in tqdm(_queue, desc="Fetching/update details"):
-            idx, item = self._update_detail(idx_item)
-            if item is None:
-                if not GitHub.API_LIMIT_REACHED:
-                    # show this warning only once
-                    warnings.warn(self.API_LIMIT_MESSAGE)
-                GitHub.API_LIMIT_REACHED = True
-                # drop update date or another way to set that this issue was not fetch completely
-                item = issues.get(idx, issues_new.get(idx))
-                item["updated_at"] = None
-            issues[idx] = item
-
-        self.outdated = len(self.__update_issues_queue(issues, issues_new))
+            # Preserve previously fetched details for failed and unrequested tickets.
+            issues.setdefault(idx, issues_new[idx])["updated_at"] = None
+            self.outdated += 1
         return issues
 
     @staticmethod

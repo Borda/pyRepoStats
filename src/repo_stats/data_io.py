@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from warnings import warn
 
@@ -67,7 +68,7 @@ def load_data(path_dir: str, repo_name: str, host: str = "") -> dict:
 
 
 def save_data(data: dict, path_dir: str, repo_name: str, host: str = "") -> str:
-    """Dump processing data.
+    """Replace the cache only after writing a complete JSON dump.
 
     Args:
         data: saving processing data
@@ -91,9 +92,14 @@ def save_data(data: dict, path_dir: str, repo_name: str, host: str = "") -> str:
         }
     )
 
-    # todo: consider saving to another/tep file and replace afterwards, prevent interruption while dump
-    with codecs.open(cache_path, "w", encoding="utf8") as fopen:
-        json.dump(data, fopen, ensure_ascii=False)
+    # same folder, so that the replacement stays on one file system; a plain `open` keeps the usual file permissions
+    temporary = Path(f"{cache_path}.{os.getpid()}.tmp")
+    try:
+        with temporary.open("w", encoding="utf-8") as fopen:
+            json.dump(data, fopen, ensure_ascii=False)
+        os.replace(temporary, cache_path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
     return cache_path
 
