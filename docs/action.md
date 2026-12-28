@@ -6,9 +6,9 @@ A sample, drawn from made-up numbers:
 
 ![Sample repo stats](images/repo-stats-sample.svg)
 
-The live file of this project, which arrives as a pull request from its own [workflow](https://github.com/Borda/pyRepoStats/blob/main/.github/workflows/repo-stats.yml):
+The live file of this project, which its own [workflow](https://github.com/Borda/pyRepoStats/blob/main/.github/workflows/repo-stats.yml) keeps on [a separate branch](action-publishing.md#a-branch-of-its-own):
 
-![Repo stats of this repository](images/repo-stats.svg)
+![Repo stats of this repository](https://raw.githubusercontent.com/Borda/pyRepoStats/repo-stats/repo-stats.svg)
 
 ## Quick start
 
