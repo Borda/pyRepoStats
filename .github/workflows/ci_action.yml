@@ -28,6 +28,8 @@ jobs:
     env:
       # the caller's job-level path, with an empty component, points at the workspace that holds the shadows below
       PYTHONPATH: "${{ github.workspace }}:"
+      # without it REPO_STATS_TEST_TODAY, which two steps below set, is ignored
+      REPO_STATS_TEST_MODE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

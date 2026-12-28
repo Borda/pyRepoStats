@@ -8,6 +8,7 @@ import re
 from abc import abstractmethod
 
 import matplotlib.pyplot as plt
+from matplotlib.backend_bases import FigureCanvasBase
 from tabulate import tabulate
 
 from repo_stats.data_io import convert_date, is_in_time_period, load_data, save_data
@@ -229,7 +230,7 @@ class Host:
 
         # filter just some columns
         df_users = df_users[columns]
-        df_users = df_users.sort_values(columns[0], ascending=False, kind="stable")
+        df_users = df_users.sort_index().sort_values(columns[0], ascending=False, kind="stable")  # ties by name
         csv_path = os.path.join(self.output_path, self.CSV_USERS_SUMMARY % (self.HOST_NAME, self.name))
         df_users.to_csv(csv_path)
         df_users.index = df_users.index.map(lambda u: self.USER_URL_TEMPLATE % {"user": u})
@@ -242,10 +243,25 @@ class Host:
         )
         return csv_path
 
+    @staticmethod
+    def _remove_outdated(*paths: str) -> None:
+        """Delete files of an earlier run that this run would replace but has no data for."""
+        for path in paths:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                continue
+            except OSError as error:  # e.g. open in a viewer; the new table still has to be saved
+                logging.warning("Could not remove the outdated file: %s (%s)", path, error)
+                continue
+            logging.warning("Removed the outdated file: %s", path)
+
     def show_user_comments(
         self, freq: str = "W", parent_type: str = "", show_fig: bool = True, fig_format: str = "pdf"
     ) -> tuple[str, str | None] | None:
         """Export all matching comments and chart users meeting the contribution minimum.
+
+        A file that is not written, for lack of data, is deleted if an earlier run saved it under the same name.
 
         Args:
             freq: aggregation frequency - Day, Week, Month, ...
@@ -265,27 +281,30 @@ class Host:
             parent_type=parent_type,
             freq=freq,
         )
+        name_parts = (self.HOST_NAME, self.name, freq, parent_type or "all")
+        csv_path = os.path.join(self.output_path, self.CSV_USER_COMMENTS % name_parts)
+        fig_name = os.path.splitext(self.PDF_USER_COMMENTS % name_parts)[0]
+        fig_suffix = fig_format.lstrip(".").lower()
+        fig_path = os.path.join(self.output_path, f"{fig_name}.{fig_suffix}")
+        # no figure can exist in a format that cannot be saved, so a file with such a suffix is not ours to delete
+        old_figures = [fig_path] if fig_suffix in FigureCanvasBase.get_supported_filetypes() else []
         if df_comments.empty:
             logging.warning("No comments match the requested timeline.")
+            self._remove_outdated(csv_path, *old_figures)
             return None
 
-        csv_path = os.path.join(
-            self.output_path, self.CSV_USER_COMMENTS % (self.HOST_NAME, self.name, freq, parent_type or "all")
-        )
         df_comments.to_csv(csv_path)
-
         cum_sum = df_comments.sum(axis=0)
         select_users = list(cum_sum[cum_sum >= self.min_contribution_count].index)
         if not select_users:
             logging.warning("No users meet the minimum contribution count of %s.", self.min_contribution_count)
+            self._remove_outdated(*old_figures)
             return csv_path, None
 
         fig, extras = draw_comments_timeline(
             df_comments[select_users],
             title=f"User comments aggregation @{self.timestamp} - Freq: {freq}, Type:{parent_type or 'all'}",
         )
-        fig_name = self.PDF_USER_COMMENTS % (self.HOST_NAME, self.name, freq, parent_type or "all")
-        fig_path = os.path.join(self.output_path, f"{os.path.splitext(fig_name)[0]}.{fig_format.lstrip('.').lower()}")
         fig.savefig(fig_path, bbox_extra_artists=(extras["legend"], extras["colorbar"]), bbox_inches="tight")
         if not show_fig:
             plt.close(fig)
