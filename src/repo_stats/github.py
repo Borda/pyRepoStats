@@ -141,7 +141,7 @@ see https://developer.github.com/v3/#rate-limiting
 
                     # Add PR-specific fields if it's a pull request; decide by the URL, because the listing has no
                     # `pull_request` for a plain issue and reading it makes PyGithub send one more request
-                    if issue.html_url.endswith(f"/pull/{issue.number}"):
+                    if _is_pull_request(item):
                         item["pull_request"] = {
                             "url": issue.pull_request.url,
                             "html_url": issue.pull_request.html_url,
@@ -208,8 +208,7 @@ see https://developer.github.com/v3/#rate-limiting
     def _update_detail(self, idx_item: tuple[int, dict]) -> tuple:
         """Get all needed issue/PR details"""
         idx, item = idx_item
-        # this request is need only for PR, can be skipped for issues
-        if "pull" in item["html_url"].split("/"):
+        if _is_pull_request(item):
             detail = self._request_detail_pr(item["number"])
             if detail is None:
                 return idx, None
@@ -297,15 +296,13 @@ see https://developer.github.com/v3/#rate-limiting
     def __parse_user(field: dict) -> str:
         return field["user"]["login"]
 
-    def __filer_commenter(self, comment: dict, in_period: bool) -> int:
-        """Filter valid commenter by name and content."""
-        if self._is_user_bot(self.__parse_user(comment)):
-            return 1
-        if in_period and not self._is_in_time_period(comment["updated_at"]):
-            return 2
-        if self._is_spam_message(comment["body"]):
-            return 3
-        return 0
+    def _include_comment(self, comment: dict) -> bool:
+        """Count non-spam comments by human users in the period they were posted."""
+        return (
+            not self._is_user_bot(self.__parse_user(comment))
+            and self._is_in_time_period(comment["created_at"])
+            and not self._is_spam_message(comment["body"])
+        )
 
     def _convert_to_simple(self, issues: list[dict]) -> list[dict]:
         """Aggregate issue/PR affiliations."""
@@ -315,14 +312,13 @@ see https://developer.github.com/v3/#rate-limiting
                 [
                     self.__parse_user(com)
                     for com in issue["comments"] + issue["review_comments"]
-                    if self.__filer_commenter(com, in_period=True) == 0
+                    if self._include_comment(com)
                 ]
             )
 
-        # init collections of items from issues
-        items = [
+        return [
             {
-                "type": "PR" if "pull" in issue["html_url"] else "issue",
+                "type": "PR" if _is_pull_request(issue) else "issue",
                 "state": issue["state"],
                 "author": self.__parse_user(issue),
                 "created_at": issue["created_at"],
@@ -333,17 +329,6 @@ see https://developer.github.com/v3/#rate-limiting
             # if fetch fails `comments` is int and `review_comments` is missing
             if isinstance(issue["comments"], list) and isinstance(issue.get("review_comments"), list)
         ]
-        # update the counting time according item type
-        [
-            it.update(
-                {
-                    # use latest updated for issue and merged time for PRs
-                    "count_at": it.get("updated_at", it["created_at"]) if it["type"] == "issue" else it["closed_at"]
-                }
-            )
-            for it in tqdm(items, desc="Update simplified tickets")
-        ]
-        return items
 
     def _convert_comments_timeline(self, issues: list[dict]) -> list[dict]:
         """Aggregate comments for all issue/PR affiliations."""
@@ -357,17 +342,22 @@ see https://developer.github.com/v3/#rate-limiting
             ]
             comments += [
                 {
-                    "parent_type": "PR" if "pull" in item["html_url"] else "issue",
+                    "parent_type": "PR" if _is_pull_request(item) else "issue",
                     "parent_idx": int(item["number"]),
                     "author": self.__parse_user(cmt),
                     "created_at": cmt["created_at"],
-                    "count_at": cmt.get("updated_at", cmt["created_at"]),
+                    # full time stamp: keeps comments of one user on one ticket apart when the timeline drops duplicates
+                    "count_at": cmt["created_at"],
                 }
                 for cmt in item_comments
-                if self.__filer_commenter(cmt, in_period=False) == 0
+                if self._include_comment(cmt)
             ]
-        # filter within given time frame
-        return [cmt for cmt in comments if self._is_in_time_period(cmt["count_at"])]
+        return comments
+
+
+def _is_pull_request(item: dict) -> bool:
+    """Identify pull requests by the ticket path at the end of the GitHub URL."""
+    return item["html_url"].endswith(f"/pull/{item['number']}")
 
 
 def _unique_list(arr) -> list:

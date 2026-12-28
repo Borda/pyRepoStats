@@ -7,6 +7,15 @@ All notable changes to this project are documented in this file.
 ### 🌱 Changed
 
 - The README is a short overview. The guide to the repo stats action moved to the documentation site, next to a new page on upgrading from v0.1.7. The input descriptions of the action now state the default title, what a missing package shows, when `history-limit` applies, and that a solid `background` replaces `theme`.
+- The user summary lists people who only commented, not only those who opened an issue or pull request. Users with equal numbers are sorted by name.
+
+### 🔧 Fixed
+
+- `analyze` without a cache names the command to run instead of ending in `KeyError: 'raw_tickets'`.
+- `analyze` works on a repository that has only issues or only pull requests. The columns of the missing type hold zeros, and a timeline without events is skipped with a warning.
+- When no user reaches `--min_contribution`, the timeline CSV is still saved and the figure is skipped with a warning. Before, the run stopped with an error.
+- A comment counts on the day it was posted. Before, an edit could move it into or out of the `--date_from` / `--date_to` window.
+- Issues of a repository with `pull` in its name are no longer counted as pull requests.
 
 ## [v0.2.0] — 2026-12-28
 

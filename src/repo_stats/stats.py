@@ -36,11 +36,15 @@ def compute_users_summary(items: list[dict], datetime_from: str = None, datetime
     assert items, "nothing to do..."
     df_items = pd.DataFrame(items)
 
+    users = set(df_items["author"])
+    for commenters in df_items["commenters"]:
+        users.update(commenters)
+    by_type = {tp: df_items[df_items["type"] == tp] for tp in ("PR", "issue")}
     users_stat = []
-    for user in tqdm(df_items["author"].unique(), desc="Processing users"):
+    for user in tqdm(sorted(users), desc="Processing users"):
         user_stat = {"user": user}
         # parse particular user stats
-        for tp, df in df_items.groupby("type"):
+        for tp, df in by_type.items():
             # explicit copy as we add columns below (avoids SettingWithCopyWarning on pandas 2.x)
             df_self_author = df[df["author"] == user].copy()
             # add selection if it is in range
@@ -69,7 +73,7 @@ def compute_users_summary(items: list[dict], datetime_from: str = None, datetime
     # transform to pandas table
     df_users = pd.DataFrame(users_stat).set_index(["user"])
     df_users["all opened"] = df_users["opened PRs"] + df_users["opened issues"]
-    return df_users.sort_values(["all opened"], ascending=False)
+    return df_users.sort_values("all opened", ascending=False, kind="stable")
 
 
 def compute_user_comment_timeline(
@@ -98,6 +102,9 @@ def compute_user_comment_timeline(
     if parent_type:
         # filter issue/PR type aka comment parent
         items = [i for i in items if parent_type.lower() in i["parent_type"].lower()]
+
+    if not items:
+        return pd.DataFrame()
 
     df_comments = pd.DataFrame(items)
     # convert to date according to the freq.
