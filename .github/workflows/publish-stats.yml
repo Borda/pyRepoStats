@@ -84,7 +84,8 @@ jobs:
           set_outputs(os.environ, {"path": path})
           PY
 
-      # a branch without an open pull request is a leftover of a merged or closed one, or belongs to another base
+      # The branch holds history that no later run can fetch again, so it is ignored only when it is a leftover: its last
+      # commit is the one a merged or closed pull request ended with. A branch whose pull request could not be opened counts.
       - name: 📚 Continue from the SVG that is not merged yet
         working-directory: stats
         env:
@@ -94,11 +95,25 @@ jobs:
           SVG: ${{ steps.target.outputs.path }}
         run: |
           set -euo pipefail
-          pending=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
-            -f state=open -f base="$BASE" -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
-            --jq "map(select(.head.repo.full_name == \"$GITHUB_REPOSITORY\")) | length")
-          if [ "$pending" -eq 0 ]; then
-            echo "no open pull request from $BRANCH to $BASE, continuing from the file on $BASE"
+          found=0
+          tip=$(git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" | cut -f1) || found=$?
+          if [ "$found" -eq 2 ]; then
+            exit 0 # no update is pending, so the current branch holds the newest file
+          elif [ "$found" -ne 0 ]; then
+            echo "::error::could not look up the branch $BRANCH"
+            exit "$found"
+          fi
+          # one line per pull request from this branch: state, base, last commit
+          pulls=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" --paginate \
+            -f state=all -f per_page=100 -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq ".[] | select(.head.repo.full_name == \"$GITHUB_REPOSITORY\") | [.state, .base.ref, .head.sha] | @tsv")
+          other=$(awk -F '\t' -v base="$BASE" '$1 == "open" && $2 != base { print $2; exit }' <<< "$pulls")
+          if [ -n "$other" ]; then
+            echo "::error::$BRANCH has an open pull request into $other; set another branch input for runs on $BASE"
+            exit 1
+          fi
+          if ! grep -q "^open" <<< "$pulls" && grep -q "^closed.*$tip\$" <<< "$pulls"; then
+            echo "$BRANCH is left over from a merged or closed pull request, continuing from the file on $BASE"
             exit 0
           fi
           git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH"

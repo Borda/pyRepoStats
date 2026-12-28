@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from github import GithubException
+from github import GithubException, RateLimitExceededException
 from github.Issue import Issue
 from requests.exceptions import ReadTimeout
 
@@ -49,6 +49,7 @@ def _scraper(tmp_path, count=3):
     [
         pytest.param(ReadTimeout("dummy-token"), "ReadTimeout", id="timeout"),
         pytest.param(GithubException(404, {"message": "dummy-token"}), "404", id="missing"),
+        pytest.param(GithubException(403, {"message": "dummy-token"}), "403", id="forbidden"),
     ],
 )
 def test_scrape_retries_only_failed_issue(tmp_path, caplog, error, reason):
@@ -71,11 +72,11 @@ def test_scrape_retries_only_failed_issue(tmp_path, caplog, error, reason):
     assert retry.outdated == 0
 
 
-@pytest.mark.parametrize("status", [403, 429])
-def test_limit_stops_only_current_scrape(tmp_path, caplog, status):
+@pytest.mark.parametrize("error", [RateLimitExceededException(403, {}), GithubException(429, {})])
+def test_limit_stops_only_current_scrape(tmp_path, caplog, error):
     """Keep earlier work on a limit and allow the next instance to resume."""
     host = _scraper(tmp_path)
-    host.repo.get_issue.side_effect = [mock.MagicMock(), GithubException(status, {})]
+    host.repo.get_issue.side_effect = [mock.MagicMock(), error]
     host.fetch_data()
 
     assert host.repo.get_issue.call_args_list == [mock.call(1), mock.call(2)]
@@ -102,8 +103,19 @@ def test_pull_timeout_leaves_overview_for_retry(tmp_path, stage):
 
     tickets = host._update_details({}, {"1": overview.copy()})
 
-    assert tickets["1"] == {**overview, "updated_at": None}
+    assert tickets["1"] == {**overview, "updated_at": None, "fetch_failed": True}
     host.repo.get_issue.assert_not_called()
+
+
+def test_failed_issues_do_not_block_the_others(tmp_path):
+    """Items that failed in one run come after the ones that run never reached."""
+    host = _scraper(tmp_path, count=5)
+    host.repo.get_issue.side_effect = ReadTimeout
+    host.fetch_data()
+
+    retry = _scraper(tmp_path, count=5)
+    retry.fetch_data()
+    assert retry.repo.get_issue.call_args_list == [mock.call(i) for i in (4, 5, 1, 2, 3)]
 
 
 def test_transport_streak_resets_after_success(tmp_path, caplog):

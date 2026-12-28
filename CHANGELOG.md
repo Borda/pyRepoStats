@@ -21,10 +21,10 @@ All notable changes to this project are documented in this file.
 - When no user reaches `--min_contribution`, the timeline CSV is still saved and the figure is skipped with a warning. Before, the run stopped with an error.
 - A comment counts on the day it was posted. Before, an edit could move it into or out of the `--date_from` / `--date_to` window.
 - Issues of a repository with `pull` in its name are no longer counted as pull requests.
-- `scrape` saves the finished items when a request times out or fails, and the next run fetches only the unfinished ones. One failed item no longer stops the others. After three connection failures in a row, or at the request limit, the run stops asking and saves what it has.
+- `scrape` saves the finished items when a request times out or fails, and the next run fetches only the unfinished ones. One failed item no longer stops the others. After three connection failures in a row, or at a request limit that takes more than a minute to reset, the run stops asking and saves what it has. v0.2.0 waited up to an hour for the reset with nothing saved.
 - An interruption while the cache is saved no longer leaves a broken file; the old cache stays in place.
 - `--print_config` shows `**********` instead of the value of `--auth_token`.
-- `publish-stats.yml` continues from the SVG on the update branch only while its pull request into the current branch is open. A leftover branch of a merged or closed pull request no longer brings back old numbers.
+- `publish-stats.yml` ignores an update branch that is left over from a merged or closed pull request, so it no longer brings back old numbers. It stops with an error when the update branch has an open pull request into another branch, because the run would mix the two histories. Set another `branch` for each branch you run on.
 - `publish-stats.yml` accepts other spellings of `output`, such as `assets//repo-stats.svg`, without losing the history that waits in the pull request.
 
 ## [v0.2.0] — 2026-12-28

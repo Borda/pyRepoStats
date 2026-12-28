@@ -7,7 +7,7 @@ import shutil
 import subprocess
 
 import pandas as pd
-from github import Auth, GithubException
+from github import Auth, GithubException, GithubRetry, RateLimitExceededException
 from github import Github as GithubAPI
 from requests.exceptions import RequestException
 from tqdm import tqdm
@@ -48,6 +48,8 @@ see https://developer.github.com/v3/#rate-limiting
     REQUEST_TIMEOUT = 15
     #: Items in a row that may fail to connect; PyGithub retries each one for minutes before it gives up
     MAX_TRANSPORT_FAILURES = 3
+    #: Longest wait in seconds for a request limit to reset; a longer one ends the run, so the finished items are saved
+    MAX_LIMIT_WAIT = 60
 
     def __init__(
         self,
@@ -66,7 +68,12 @@ see https://developer.github.com/v3/#rate-limiting
         )
         # Initialize PyGithub client with the token resolved by the base class (argument, env or `gh` CLI)
         auth = Auth.Token(self.auth_token) if self.auth_token else None
-        self.github_client = GithubAPI(auth=auth, timeout=self.REQUEST_TIMEOUT, per_page=100)
+        self.github_client = GithubAPI(
+            auth=auth,
+            timeout=self.REQUEST_TIMEOUT,
+            per_page=100,
+            retry=GithubRetry(max_rate_limit_wait=self.MAX_LIMIT_WAIT),
+        )
         self.repo = None
         #: the host refused further requests in this run
         self.api_limit_reached = False
@@ -237,21 +244,27 @@ see https://developer.github.com/v3/#rate-limiting
             logging.info("All issues/PRs are up-to-date")
             return issues
 
+        # items that failed before go last, so they cannot keep the others from being fetched
+        queue.sort(key=lambda idx: issues.get(idx, {}).get("fetch_failed", False))
         transport_failures = 0
         for idx in tqdm(queue, desc="Fetching/update details"):
+            failed = False
             if not self.api_limit_reached and transport_failures < self.MAX_TRANSPORT_FAILURES:
                 try:
                     _, issues[idx] = self._update_detail((idx, issues_new[idx]))
                 except GithubException as error:
                     transport_failures = 0
-                    if error.status in (403, 429):
+                    # a plain 403 is a missing permission for this one item, not the limit
+                    if isinstance(error, RateLimitExceededException) or error.status == 429:
                         self.api_limit_reached = True
                         logging.warning(self.API_LIMIT_MESSAGE)
                     else:
+                        failed = True
                         logging.warning("Failed to fetch #%s: HTTP %s", idx, error.status)
                 except RequestException as error:
                     # Exception text can contain credentials. Log only the failure type.
                     logging.warning("Failed to fetch #%s: %s", idx, type(error).__name__)
+                    failed = True
                     transport_failures += 1
                     if transport_failures == self.MAX_TRANSPORT_FAILURES:
                         logging.warning("Stopping after %s failures in a row.", transport_failures)
@@ -260,7 +273,10 @@ see https://developer.github.com/v3/#rate-limiting
                     continue
 
             # Preserve previously fetched details for failed and unrequested tickets.
-            issues.setdefault(idx, issues_new[idx])["updated_at"] = None
+            item = issues.setdefault(idx, issues_new[idx])
+            item["updated_at"] = None
+            if failed:
+                item["fetch_failed"] = True
             self.outdated += 1
         return issues
 

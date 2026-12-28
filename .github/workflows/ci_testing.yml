@@ -50,16 +50,18 @@ jobs:
       #    restore-keys: |
       #      ${{ runner.os }}-pip-py${{ matrix.python-version }}-${{ matrix.requires }}-
 
-      - name: Install the lowest supported dependencies
-        if: matrix.requires == 'minimal'
-        run: |
-          pip install uv
-          uv pip install --system --resolution lowest-direct -e .
-
       - name: Install dependencies
         run: |
           pip --version
           pip install -e . -r tests/requirements.txt
+          pip list
+
+      # after the test tools, which would raise some of these versions again
+      - name: Install the lowest supported dependencies
+        if: matrix.requires == 'minimal'
+        run: |
+          pip install uv
+          uv pip install --system --upgrade --resolution lowest-direct -e .
           pip list
 
       - name: Tests and coverage

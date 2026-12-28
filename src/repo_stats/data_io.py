@@ -6,6 +6,7 @@ import codecs
 import json
 import logging
 import os
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -93,11 +94,14 @@ def save_data(data: dict, path_dir: str, repo_name: str, host: str = "") -> str:
     )
 
     # same folder, so that the replacement stays on one file system; a plain `open` keeps the usual file permissions
-    temporary = Path(f"{cache_path}.{os.getpid()}.tmp")
+    target = Path(cache_path).resolve()  # a linked cache stays a link
+    temporary = Path(f"{target}.{os.getpid()}.tmp")
     try:
         with temporary.open("w", encoding="utf-8") as fopen:
+            if target.exists():
+                shutil.copymode(target, temporary)
             json.dump(data, fopen, ensure_ascii=False)
-        os.replace(temporary, cache_path)
+        os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
 
