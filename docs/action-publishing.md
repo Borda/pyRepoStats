@@ -27,7 +27,7 @@ jobs:
 | :-------- | :---------------------- | :--------------------------------------------------- |
 | `package` | none                    | PyPI package whose downloads are recorded            |
 | `title`   | repository and period   | title above the numbers                              |
-| `output`  | `assets/repo-stats.svg` | path of the SVG in the repository                    |
+| `output`  | `assets/repo-stats.svg` | path of the SVG in the repository, without a comma   |
 | `branch`  | `repo-stats-update`     | branch of the pull request; the workflow rewrites it |
 
 With the default token, the repository must allow GitHub Actions to create pull requests (Settings, Actions, General), and workflows do not run on the pull request. Pass `secrets: { token: ... }` with a personal access token or an app token when required checks have to run. The commit and the pull request come from [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request). For the other [inputs](action.md#inputs), use the action in your own workflow.
@@ -118,9 +118,9 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           BASE: ${{ needs.generate.outputs.sha }}
         run: |
-          [ "$(git rev-parse HEAD)" = "$BASE" ] || { echo "::error::the branch moved, run the workflow again"; exit 1; }
-          mkdir -p "$(dirname "$SVG")"
-          cp "$RUNNER_TEMP/repo-stats/$(basename "$SVG")" "$SVG"
+          [ "$(git rev-parse HEAD)" = "$BASE" ] || { echo "::error::the branch moved, start a new run"; exit 1; }
+          mkdir -p -- "$(dirname -- "$SVG")"
+          cp -- "$RUNNER_TEMP/repo-stats/$(basename -- "$SVG")" "$SVG"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git --literal-pathspecs add -- "$SVG"

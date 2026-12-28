@@ -96,7 +96,7 @@ def save_data(data: dict, path_dir: str, repo_name: str, host: str = "") -> str:
 
     # same folder, so that the replacement stays on one file system; a plain `open` keeps the usual file permissions
     target = Path(cache_path).resolve()  # a linked cache stays a link
-    temporary = Path(f"{target}.{secrets.token_hex(8)}.tmp")
+    temporary = target.with_name(f".{secrets.token_hex(8)}.tmp")  # short, so a long cache name stays usable
     fopen = temporary.open("x", encoding="utf-8")  # outside `try`, so that the cleanup removes only a file made here
     try:
         with fopen:

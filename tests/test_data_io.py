@@ -57,6 +57,30 @@ def test_save_keeps_mode_and_link_of_cache(tmp_path: Path) -> None:
     assert real.stat().st_mode & 0o777 == 0o600
 
 
+@pytest.mark.skipif(os.name == "nt", reason="needs POSIX modes")
+def test_new_cache_follows_umask(tmp_path: Path) -> None:
+    """A first save gets the usual permissions of a new file, not private ones."""
+    previous = os.umask(0o027)
+    try:
+        cache = Path(save_data({"item": "new"}, str(tmp_path), "owner/repo"))
+    finally:
+        os.umask(previous)
+
+    assert cache.stat().st_mode & 0o777 == 0o640
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs POSIX links")
+def test_save_reaches_linked_cache_with_long_name(tmp_path: Path) -> None:
+    """The temporary file has its own name, so a cache name near the system limit stays writable."""
+    real = tmp_path / f"{'c' * 240}.json"
+    real.write_text("{}", encoding="utf-8")
+    (tmp_path / "dump-_owner-repo.json").symlink_to(real)
+
+    save_data({"item": "new"}, str(tmp_path), "owner/repo")
+
+    assert "new" in real.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize(
     "place",
     [
@@ -82,7 +106,7 @@ def test_save_leaves_neighbor_of_cache_unchanged(place: Callable[[Path, Path], o
 @mock.patch("repo_stats.data_io.secrets.token_hex", autospec=True, return_value="used")
 def test_save_keeps_existing_file_with_same_temporary_name(token_hex, tmp_path: Path) -> None:
     """A save writes to a new temporary file only and removes only the one it created."""
-    existing = tmp_path / "dump-_owner-repo.json.used.tmp"
+    existing = tmp_path / ".used.tmp"
     existing.write_text("other", encoding="utf-8")
 
     with pytest.raises(FileExistsError):
