@@ -128,6 +128,10 @@ jobs:
           title: ${{ inputs.title }}
           output: stats/${{ steps.target.outputs.path }}
 
+      - name: 📅 Name the week that the run records, the last completed one
+        id: period
+        run: echo "week=$(date -u -d '7 days ago' +%G/%V)" >> "$GITHUB_OUTPUT"
+
       - name: 📬 Commit, push and keep a pull request open
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
@@ -136,6 +140,6 @@ jobs:
           branch: ${{ inputs.branch }}
           add-paths: ${{ steps.target.outputs.path }}
           author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
-          commit-message: "docs: update repo stats"
-          title: "docs: update repo stats"
+          commit-message: "docs: update repo stats ${{ steps.period.outputs.week }}"
+          title: "docs: update repo stats ${{ steps.period.outputs.week }}"
           body: "Updated `${{ steps.target.outputs.path }}` from the repo stats workflow. Later runs update this pull request."

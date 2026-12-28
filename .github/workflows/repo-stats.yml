@@ -45,5 +45,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git --literal-pathspecs add -- "${SVG#stats/}"
-          git commit -m "docs: update repo stats"
+          week=$(date -u -d "7 days ago" +%G/%V) # the ISO week that the run records: the last completed one
+          git commit -m "docs: update repo stats $week"
           git push
