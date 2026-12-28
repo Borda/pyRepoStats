@@ -10,7 +10,7 @@ repostat analyze --help
 
 ## User summary table
 
-Pick columns with `--users_summary+`, the first one is used for sorting. Available columns are `opened PRs`, `merged PRs`, `commented PRs`, `opened issues`, `commented issues` and `all opened`:
+The table lists everyone who opened or commented on an issue or pull request. Pick columns with `--users_summary+`, the first one is used for sorting. Available columns are `opened PRs`, `merged PRs`, `commented PRs`, `opened issues`, `commented issues` and `all opened`:
 
 ```bash
 repostat analyze Borda/pyRepoStats --output_path ./stats --users_summary+ "merged PRs" --users_summary+ "opened issues"
@@ -25,7 +25,7 @@ repostat analyze Borda/pyRepoStats --output_path ./stats --users_summary+ "merge
 
 ## Contribution filter
 
-`--min_contribution N` hides users below `N` in the printed table (using its first selected column) and in charts (using their timeline totals). CSV exports retain all users:
+`--min_contribution N` hides users below `N` in the printed table (using its first selected column) and in charts (using their timeline totals). CSV exports retain all users. When no user reaches `N`, the timeline figure is skipped:
 
 ```bash
 repostat analyze Borda/pyRepoStats --output_path ./stats --min_contribution 10 --users_summary+ "merged PRs"
@@ -33,7 +33,7 @@ repostat analyze Borda/pyRepoStats --output_path ./stats --min_contribution 10 -
 
 ## Time frame
 
-`--date_from` and `--date_to` limit issue and PR openings, PR merges, and comments and reviews. Both bounds are inclusive, and a date without a time means midnight UTC. The example uses an explicit end time to include contributions on the final day.
+`--date_from` and `--date_to` limit issue and PR openings, PR merges, and comments and reviews. Both bounds are inclusive, and a date without a time means midnight UTC. A comment counts on the day it was posted, also when it was edited later. The example uses an explicit end time to include contributions on the final day.
 
 ```bash
 repostat analyze Borda/pyRepoStats --output_path ./stats --date_from "2023-01-01" --date_to "2023-12-31T23:59:59Z" --users_summary+ "all opened"

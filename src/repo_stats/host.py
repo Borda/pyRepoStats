@@ -233,7 +233,7 @@ class Host:
 
         # filter just some columns
         df_users = df_users[columns]
-        df_users = df_users.sort_values(columns[0], ascending=False)
+        df_users = df_users.sort_values(columns[0], ascending=False, kind="stable")
         csv_path = os.path.join(self.output_path, self.CSV_USERS_SUMMARY % (self.HOST_NAME, self.name))
         df_users.to_csv(csv_path)
         df_users.index = df_users.index.map(lambda u: self.USER_URL_TEMPLATE % {"user": u})
@@ -248,8 +248,8 @@ class Host:
 
     def show_user_comments(
         self, freq: str = "W", parent_type: str = "", show_fig: bool = True, fig_format: str = "pdf"
-    ) -> tuple[str, str]:
-        """Show aggregated user contribution statistics in a table and a double chart
+    ) -> tuple[str, str | None] | None:
+        """Export all matching comments and chart users meeting the contribution minimum.
 
         Args:
             freq: aggregation frequency - Day, Week, Month, ...
@@ -258,20 +258,21 @@ class Host:
             fig_format: file format of the saved figure, any matplotlib supports - pdf, png, svg, ...
 
         Returns:
-            path to CSV table and PDF figure
+            None if no comments match. Otherwise, the CSV path and the figure path,
+            with None for the figure path if no user meets the minimum.
         """
         logging.info(f'Show comments aggregation for freq: "{freq}" & type: "{parent_type}"')
         assert self.DATA_KEY_COMMENTS in self.data, "forgotten call `convert_comments_timeline`"
-
-        if not self.data.get(self.DATA_KEY_COMMENTS):
-            logging.warning("No data to process/show.")
-            return None
 
         df_comments = compute_user_comment_timeline(
             self.data[self.DATA_KEY_COMMENTS],
             parent_type=parent_type,
             freq=freq,
         )
+        if df_comments.empty:
+            logging.warning("No comments match the requested timeline.")
+            return None
+
         csv_path = os.path.join(
             self.output_path, self.CSV_USER_COMMENTS % (self.HOST_NAME, self.name, freq, parent_type or "all")
         )
@@ -279,6 +280,10 @@ class Host:
 
         cum_sum = df_comments.sum(axis=0)
         select_users = list(cum_sum[cum_sum >= self.min_contribution_count].index)
+        if not select_users:
+            logging.warning("No users meet the minimum contribution count of %s.", self.min_contribution_count)
+            return csv_path, None
+
         fig, extras = draw_comments_timeline(
             df_comments[select_users],
             title=f"User comments aggregation @{self.timestamp} - Freq: {freq}, Type:{parent_type or 'all'}",
