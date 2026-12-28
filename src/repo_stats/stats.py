@@ -109,7 +109,7 @@ def compute_user_comment_timeline(
     df_comments = pd.DataFrame(items)
     # convert to date according to the freq.
     df_comments["created_at"] = df_comments["created_at"].apply(_reformat)
-    # keep only single sample per user-time-issue
+    # keep only single sample per user-time-issue, or per comment if the items number them
     df_comments = df_comments.drop_duplicates(ignore_index=True)
 
     df_comments["count"] = 1

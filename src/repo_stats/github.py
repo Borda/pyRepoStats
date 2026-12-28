@@ -175,6 +175,7 @@ see https://developer.github.com/v3/#rate-limiting
         for comment in issue.get_comments():
             comments.append(
                 {
+                    "id": comment.id,
                     "user": {"login": comment.user.login} if comment.user else {"login": "unknown"},
                     "body": comment.body,
                     "created_at": comment.created_at.isoformat() if comment.created_at else None,
@@ -215,6 +216,7 @@ see https://developer.github.com/v3/#rate-limiting
         for comment in pr.get_review_comments():
             review_comments.append(
                 {
+                    "id": comment.id,
                     "user": {"login": comment.user.login} if comment.user else {"login": "unknown"},
                     "body": comment.body,
                     "created_at": comment.created_at.isoformat() if comment.created_at else None,
@@ -244,8 +246,9 @@ see https://developer.github.com/v3/#rate-limiting
             logging.info("All issues/PRs are up-to-date")
             return issues
 
-        # items that failed before go last, so they cannot keep the others from being fetched
-        queue.sort(key=lambda idx: issues.get(idx, {}).get("fetch_failed", False))
+        # items that failed before go last, the longest waiting one first, so none can keep another from being fetched
+        queue.sort(key=lambda idx: _failure_order(issues.get(idx, {})))
+        last_failure = max(map(_failure_order, issues.values()), default=0)
         transport_failures = 0
         for idx in tqdm(queue, desc="Fetching/update details"):
             failed = False
@@ -276,7 +279,8 @@ see https://developer.github.com/v3/#rate-limiting
             item = issues.setdefault(idx, issues_new[idx])
             item["updated_at"] = None
             if failed:
-                item["fetch_failed"] = True
+                last_failure += 1
+                item["fetch_failed"] = last_failure
             self.outdated += 1
         return issues
 
@@ -328,17 +332,19 @@ see https://developer.github.com/v3/#rate-limiting
                 *(item["comments"] if isinstance(item["comments"], list) else []),
                 *item.get("review_comments", []),
             ]
+            # caches from before v0.2.0 hold copies of the review comments among the comments
+            unique_comments = {_comment_key(cmt): cmt for cmt in item_comments if self._include_comment(cmt)}
             comments += [
                 {
                     "parent_type": "PR" if _is_pull_request(item) else "issue",
                     "parent_idx": int(item["number"]),
                     "author": self.__parse_user(cmt),
                     "created_at": cmt["created_at"],
-                    # full time stamp: keeps comments of one user on one ticket apart when the timeline drops duplicates
                     "count_at": cmt["created_at"],
+                    # keeps comments of one user on one ticket apart when the timeline drops duplicates
+                    "comment_idx": idx,
                 }
-                for cmt in item_comments
-                if self._include_comment(cmt)
+                for idx, cmt in enumerate(unique_comments.values())
             ]
         return comments
 
@@ -346,6 +352,20 @@ see https://developer.github.com/v3/#rate-limiting
 def _is_pull_request(item: dict) -> bool:
     """Identify pull requests by the ticket path at the end of the GitHub URL."""
     return item["html_url"].endswith(f"/pull/{item['number']}")
+
+
+def _failure_order(item: dict) -> int:
+    """Rank the last failed fetch of a ticket among all failures, 0 for none.
+
+    >>> _failure_order({}), _failure_order({"fetch_failed": True}), _failure_order({"fetch_failed": 7})
+    (0, 1, 7)
+    """
+    return int(item.get("fetch_failed", 0))  # `True` comes from a cache that only marked the failure
+
+
+def _comment_key(comment: dict) -> tuple:
+    """Identify a comment by its ID, or by its text in a cache saved before the IDs were stored."""
+    return comment["user"]["login"], comment["created_at"], comment.get("id", comment["body"])
 
 
 def _unique_list(arr) -> list:
