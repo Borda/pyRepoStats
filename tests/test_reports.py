@@ -2,6 +2,7 @@
 
 import logging
 from pathlib import Path
+from unittest import mock
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -105,6 +106,25 @@ def test_rerun_removes_only_its_outdated_files(issue_comments, tmp_path, caplog,
     removed = before - set(tmp_path.iterdir())
     assert removed == {Path(path) for path in saved if Path(path).suffix in outdated}
     assert all(str(path) in caplog.text for path in removed)
+
+
+@pytest.mark.parametrize("comment_count", [pytest.param(0, id="no-comments"), pytest.param(1, id="below-minimum")])
+def test_rerun_keeps_file_in_format_never_saved(issue_comments, tmp_path, comment_count):
+    """A format that no figure can be saved in names somebody else's file."""
+    notes = tmp_path / "github_o-r_user-comments_freq_M_type_all.txt"
+    notes.touch()
+    issue_comments.data[issue_comments.DATA_KEY_COMMENTS] = issue_comments.data["comments_timeline"][:comment_count]
+    issue_comments.show_user_comments(freq="M", show_fig=False, fig_format="txt")
+    assert notes.exists()
+
+
+@mock.patch("repo_stats.host.os.remove", autospec=True, side_effect=PermissionError("in use"))
+def test_locked_outdated_figure_keeps_new_table(remove, issue_comments, caplog):
+    """A figure that cannot be deleted does not cost the table of this run."""
+    csv_path, figure_path = issue_comments.show_user_comments(freq="M", show_fig=False)
+    assert Path(csv_path).exists()
+    assert figure_path is None
+    assert "Could not remove the outdated file" in caplog.text
 
 
 def test_empty_chart_returns_figure_and_extras():

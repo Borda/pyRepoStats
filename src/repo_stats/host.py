@@ -8,6 +8,7 @@ import re
 from abc import abstractmethod
 
 import matplotlib.pyplot as plt
+from matplotlib.backend_bases import FigureCanvasBase
 from tabulate import tabulate
 
 from repo_stats.data_io import convert_date, is_in_time_period, load_data, save_data
@@ -250,6 +251,9 @@ class Host:
                 os.remove(path)
             except FileNotFoundError:
                 continue
+            except OSError as error:  # e.g. open in a viewer; the new table still has to be saved
+                logging.warning("Could not remove the outdated file: %s (%s)", path, error)
+                continue
             logging.warning("Removed the outdated file: %s", path)
 
     def show_user_comments(
@@ -280,20 +284,21 @@ class Host:
         name_parts = (self.HOST_NAME, self.name, freq, parent_type or "all")
         csv_path = os.path.join(self.output_path, self.CSV_USER_COMMENTS % name_parts)
         fig_name = os.path.splitext(self.PDF_USER_COMMENTS % name_parts)[0]
-        fig_path = os.path.join(self.output_path, f"{fig_name}.{fig_format.lstrip('.').lower()}")
+        fig_suffix = fig_format.lstrip(".").lower()
+        fig_path = os.path.join(self.output_path, f"{fig_name}.{fig_suffix}")
+        # no figure can exist in a format that cannot be saved, so a file with such a suffix is not ours to delete
+        old_figures = [fig_path] if fig_suffix in FigureCanvasBase.get_supported_filetypes() else []
         if df_comments.empty:
             logging.warning("No comments match the requested timeline.")
-            self._remove_outdated(csv_path, fig_path)
+            self._remove_outdated(csv_path, *old_figures)
             return None
 
+        df_comments.to_csv(csv_path)
         cum_sum = df_comments.sum(axis=0)
         select_users = list(cum_sum[cum_sum >= self.min_contribution_count].index)
         if not select_users:
             logging.warning("No users meet the minimum contribution count of %s.", self.min_contribution_count)
-            self._remove_outdated(fig_path)
-        # saved after the removal, because with the figure format `csv` both paths are the same
-        df_comments.to_csv(csv_path)
-        if not select_users:
+            self._remove_outdated(*old_figures)
             return csv_path, None
 
         fig, extras = draw_comments_timeline(
