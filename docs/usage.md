@@ -54,7 +54,7 @@ repostat analyze Borda/pyRepoStats --output_path ./stats --user_comments+ W --us
 repostat analyze Borda/pyRepoStats --output_path ./stats --user_comments+ W --user_comments+ M
 ```
 
-Each call draws a double chart: (a) cumulative aggregation over all users and (b) a heatmap with time on the Y-axis and users on the X-axis.
+Each combination of granularity and item type gets its own double chart: (a) the contributions per period, stacked by user, and (b) a heatmap with time on the Y-axis and users on the X-axis. Both show only the users that reach [`--min_contribution`](#contribution-filter) in that timeline, which is 3 by default. When no user reaches it, only the CSV table is written; when no comment matches, neither file is written.
 
 ## Figure format
 

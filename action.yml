@@ -67,6 +67,9 @@ outputs:
   path:
     description: Path of the SVG relative to the workspace.
     value: ${{ steps.stats.outputs.path }}
+  week:
+    description: ISO year and week in which the latest recorded period ended, such as 2026/46. It is read from the file, so a render-only run reports it too.
+    value: ${{ steps.stats.outputs.week }}
 
 runs:
   using: composite

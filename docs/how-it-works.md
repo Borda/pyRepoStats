@@ -6,7 +6,9 @@ The `scrape` command first asks GitHub for the cheap listing of all issues and P
 
 ![Incremental cache: only new or changed items are fetched](images/incremental-cache.svg)
 
-If GitHub rate-limits the initial issue and PR listing, the scrape exits before saving any new progress. If the limit is reached while fetching details and resets within a minute, the run waits. Otherwise it saves the finished items and ends, and the next `scrape` fetches only the unfinished ones. The same holds when a single item fails or the connection drops: after three connection failures in a row the run stops and saves what it has.
+If GitHub rate-limits the initial issue and PR listing, the scrape exits before saving any new progress. If the limit is reached while fetching details and resets within a minute, the run waits. Otherwise it saves the finished items and ends, and the next `scrape` fetches only the unfinished ones.
+
+One failed item does not end the scrape: the run goes on with the other items, and the next `scrape` tries the failed one again. After three connection failures in a row, however, the run requests no more items and saves what it has.
 
 ## Analysis filters out the noise
 

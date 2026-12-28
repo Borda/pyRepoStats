@@ -2,6 +2,7 @@
 
 import contextlib
 import os
+import re
 import secrets
 import sys
 import tempfile
@@ -13,6 +14,9 @@ from repo_stats.metrics.common import MetricsError
 # Fixed and short so the temporary name never depends on the output basename (which may be near NAME_MAX); the random
 # part ``tempfile`` adds keeps it unique, and it sits in the target's directory so ``os.replace`` stays atomic.
 _TEMPORARY_PREFIX = ".repo-stats-"
+
+# What the `add-paths` input of peter-evans/create-pull-request separates paths at, or trims from the end of one.
+_LOST_IN_PATH_LIST = re.compile(r"[,\n]|[\s\ufeff]\Z")
 
 
 def workspace_root(env: Mapping[str, str]) -> Path:
@@ -55,6 +59,32 @@ def resolve_output(output: str, workspace: Path) -> tuple[Path, str]:
         msg = f"output cannot be used ({type(error).__name__})"
         raise MetricsError(msg) from error
     return workspace / relative, relative.as_posix()
+
+
+def literal_pathspec(path: str) -> str:
+    """Return the Git pathspec that names exactly the file ``path``, as one entry of a path list.
+
+    Git reads a leading ``:`` and the characters ``*``, ``?`` and ``[`` of a plain path as a pattern, so such a path
+    can name another file. The result is meant for the ``add-paths`` input of the pull request action, which splits
+    its value at commas and newlines and trims each part.
+
+    Args:
+        path: Normalized path from :func:`resolve_output`.
+
+    Returns:
+        The path marked as literal.
+
+    Raises:
+        MetricsError: If the path holds a comma or a newline, or ends in white space, so the list would change it.
+
+    Examples:
+        >>> literal_pathspec("assets/repo-stats.svg")
+        ':(literal)assets/repo-stats.svg'
+    """
+    if _LOST_IN_PATH_LIST.search(path):
+        msg = "output must not hold a comma or a newline, or end in white space, to be committed by the workflow"
+        raise MetricsError(msg)
+    return f":(literal){path}"
 
 
 def _check_on_disk(relative: PurePosixPath, workspace: Path) -> None:
