@@ -1,5 +1,6 @@
 """Input validation, hostile values and rendering safety (every input is data, never shell text)."""
 
+from datetime import date
 from unittest import mock
 
 import defusedxml.ElementTree as ET
@@ -246,6 +247,12 @@ def test_out_of_bounds_and_malformed_values_rejected(
     assert harness.run("--render-only", arg) == 1
     assert capsys.readouterr().err.count(message) == 2
     assert harness.server.requests == []
+
+
+def test_today_can_come_from_the_environment(harness: Harness) -> None:
+    harness.script_ok()
+    assert main([], harness.env(REPO_STATS_TEST_TODAY="2026-11-18")) == 0
+    assert harness.state().history[-1].end == date(2026, 11, 15)
 
 
 @pytest.mark.parametrize("today", ["2026-W48-1", "0001-01-01", "2026-13-01"])

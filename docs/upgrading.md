@@ -4,7 +4,7 @@ v0.2.0 changed the command line, the import name and the supported Python versio
 
 ## Before you upgrade
 
-You need Python 3.12 or newer, with NumPy 2 and pandas 2 or newer. If you cannot move yet, stay on v0.1.7. It needs Python 3.11 or older and pandas below 3:
+You need Python 3.12 or newer, with NumPy 2 and pandas 2.2.2 or newer. If you cannot move yet, stay on v0.1.7. It needs Python 3.11 or older and pandas below 3:
 
 ```bash
 pip install "pandas<3" https://github.com/Borda/pyRepoStats/archive/v0.1.7.zip

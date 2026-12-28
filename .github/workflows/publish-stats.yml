@@ -63,20 +63,43 @@ jobs:
         with:
           path: stats
 
+      # one spelling for all steps below: git does not find `assets//x.svg` where the action writes `assets/x.svg`
+      - name: 🧭 Check and normalize the output path
+        id: target
+        env:
+          SVG: ${{ inputs.output }}
+        run: |
+          python3 -I -S - <<'PY'
+          import os
+          import sys
+
+          sys.path.insert(0, "repo-stats-action/src")
+          from repo_stats.metrics.common import MetricsError
+          from repo_stats.metrics.output import resolve_output, set_outputs, workspace_root
+
+          try:
+              _, path = resolve_output(os.environ["SVG"], workspace_root({"GITHUB_WORKSPACE": "stats"}))
+          except MetricsError as error:
+              sys.exit(f"::error::{error}")
+          set_outputs(os.environ, {"path": path})
+          PY
+
+      # a branch without an open pull request is a leftover of a merged or closed one, or belongs to another base
       - name: 📚 Continue from the SVG that is not merged yet
         working-directory: stats
         env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref_name }}
           BRANCH: ${{ inputs.branch }}
-          SVG: ${{ inputs.output }}
+          SVG: ${{ steps.target.outputs.path }}
         run: |
           set -euo pipefail
-          found=0
-          git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" > /dev/null || found=$?
-          if [ "$found" -eq 2 ]; then
-            exit 0 # no update is pending, so the default branch holds the newest file
-          elif [ "$found" -ne 0 ]; then
-            echo "::error::could not look up the branch $BRANCH"
-            exit "$found"
+          pending=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f base="$BASE" -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq "map(select(.head.repo.full_name == \"$GITHUB_REPOSITORY\")) | length")
+          if [ "$pending" -eq 0 ]; then
+            echo "no open pull request from $BRANCH to $BASE, continuing from the file on $BASE"
+            exit 0
           fi
           git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH"
           if git cat-file -e "FETCH_HEAD:$SVG" 2> /dev/null; then
@@ -88,7 +111,7 @@ jobs:
         with:
           package: ${{ inputs.package }}
           title: ${{ inputs.title }}
-          output: stats/${{ inputs.output }}
+          output: stats/${{ steps.target.outputs.path }}
 
       - name: 📬 Commit, push and keep a pull request open
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
@@ -96,8 +119,8 @@ jobs:
           path: stats
           token: ${{ secrets.token || github.token }}
           branch: ${{ inputs.branch }}
-          add-paths: ${{ inputs.output }}
+          add-paths: ${{ steps.target.outputs.path }}
           author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
           commit-message: "docs: update repo stats"
           title: "docs: update repo stats"
-          body: "Updated `${{ inputs.output }}` from the repo stats workflow. Later runs update this pull request."
+          body: "Updated `${{ steps.target.outputs.path }}` from the repo stats workflow. Later runs update this pull request."

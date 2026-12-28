@@ -54,6 +54,10 @@ jobs:
           echo "REPO_STATS_TEST_PYPISTATS_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
           echo "REPO_STATS_TEST_DEPENDENTS_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
 
+      # the runs below share one date, or a job that crosses midnight before a new week would see another period
+      - name: Fix the date to a week ago
+        run: echo "REPO_STATS_TEST_TODAY=$(date -u -d '7 days ago' +%F)" >> "$GITHUB_ENV"
+
       - id: first
         uses: ./action-under-test
         with:
@@ -62,6 +66,16 @@ jobs:
           output: out/stats.svg
 
       - id: second
+        uses: ./action-under-test
+        with:
+          repository: acme/widget
+          package: acme-widget
+          output: out/stats.svg
+
+      - name: Move the date to today, one week later
+        run: echo "REPO_STATS_TEST_TODAY=$(date -u +%F)" >> "$GITHUB_ENV"
+
+      - id: rollover
         uses: ./action-under-test
         with:
           repository: acme/widget
@@ -171,12 +185,14 @@ jobs:
           FIRST: ${{ steps.first.outputs.changed }}
           FIRST_PATH: ${{ steps.first.outputs.path }}
           SECOND: ${{ steps.second.outputs.changed }}
+          ROLLOVER: ${{ steps.rollover.outputs.changed }}
           HOSTILE_PATH: ${{ steps.hostile.outputs.path }}
         run: |
           test "$FIRST" = true
           test "$FIRST_PATH" = out/stats.svg
           test -s out/stats.svg
           test "$SECOND" = false
+          test "$ROLLOVER" = true
           test "$HOSTILE_PATH" = '$(touch pwned).svg'
           test -f '$(touch pwned).svg'
           test ! -e pwned
