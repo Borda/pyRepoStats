@@ -4,9 +4,10 @@ Copyright (C) 2020-2021 Jiri Borovec <...>
 
 import logging
 import os
-from typing import Optional
+from typing import Literal
 
 import matplotlib.pyplot as plt
+import pandas as pd
 
 from repo_stats.github import GitHub
 from repo_stats.stats import DATETIME_FREQ
@@ -19,7 +20,7 @@ SHOW_FIGURES = bool(int(os.getenv("SHOW_FIGURE", default=1)))
 
 def scrape(
     github_repo: str,
-    auth_token: Optional[str] = None,
+    auth_token: str | None = None,
     output_path: str = PATH_ROOT,
 ):
     """Scrape repository data from GitHub.
@@ -46,15 +47,16 @@ def scrape(
 
 def analyze(
     github_repo: str,
-    auth_token: Optional[str] = None,
+    auth_token: str | None = None,
     output_path: str = PATH_ROOT,
     min_contribution: int = 3,
     offline: bool = True,
-    users_summary: Optional[list[str]] = None,
-    user_comments: Optional[list[str]] = None,
-    date_from: Optional[str] = None,
-    date_to: Optional[str] = None,
-    dependents: Optional[str] = None,
+    users_summary: list[str] | None = None,
+    user_comments: list[Literal["D", "W", "M", "Y", "issue", "pr", "all"]] | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    figure_format: str = "pdf",
+    dependents: str | None = None,
     min_stars: int = 0,
 ):
     """Analyze repository data.
@@ -70,15 +72,20 @@ def analyze(
             and item type - issue or PR. Valid values: D, W, M, Y, issue, pr, all.
         date_from: Define beginning time period.
         date_to: Define ending time period.
+        figure_format: File format of saved figures - pdf, png, svg, ...
         dependents: Show dependents - 'repository' or 'package' or 'all' for both.
         min_stars: Minimum number of stars for dependents to display (default: 0).
 
     """
+    # default display size was changed in pandas v0.23; set here so that importing the package leaves the caller's
+    # pandas options alone
+    pd.set_option("display.max_columns", 20)
     host = GitHub(
         repo_name=github_repo,
         output_path=output_path,
         auth_token=auth_token,
         min_contribution=min_contribution,
+        resolve_auth=not offline,
     )
 
     # Load data (offline by default, can fetch fresh data if offline=False)
@@ -105,7 +112,7 @@ def analyze(
         for freq in freqs:
             for tp in types:
                 tp = "" if tp.lower() == "all" else tp
-                host.show_user_comments(freq=freq, parent_type=tp, show_fig=SHOW_FIGURES)
+                host.show_user_comments(freq=freq, parent_type=tp, show_fig=SHOW_FIGURES, fig_format=figure_format)
 
     if dependents:
         dep_types = parse_dependent_type(dependents)
@@ -122,7 +129,7 @@ def analyze(
 
 def fetch_repo_dependents(
     github_repo: str,
-    auth_token: Optional[str] = None,
+    auth_token: str | None = None,
     output_path: str = PATH_ROOT,
     dependent_type: str = "repository",
 ):

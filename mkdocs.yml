@@ -1,0 +1,56 @@
+site_name: Repository Stats
+site_description: Per-user contribution reports for GitHub repositories, and a GitHub Action that charts stars, Used by and PyPI downloads
+site_url: https://borda.github.io/pyRepoStats/
+repo_url: https://github.com/Borda/pyRepoStats
+repo_name: Borda/pyRepoStats
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: !relative $config_dir # include paths resolve from this file, whatever the working directory
+      check_paths: true
+
+# the edit button of the contributing page points at the file it includes
+hooks:
+  - docs_hooks.py
+
+# the contributing page includes a file outside docs/, so `mkdocs serve` has to watch it
+watch:
+  - .github/CONTRIBUTING.md
+
+nav:
+  - Home: index.md
+  - Contribution reports:
+      - Getting started: getting-started.md
+      - Authentication: authentication.md
+      - How it works: how-it-works.md
+      - Usage: usage.md
+      - Reference: reference.md
+  - Repo stats action:
+      - Overview: action.md
+      - Publishing: action-publishing.md
+  - Upgrading: upgrading.md
+  - Contributing: contributing.md

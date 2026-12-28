@@ -154,9 +154,7 @@ def test_fetch_dependents_no_pagination_container(mock_response_factory):
         </div>
     </html>
     """
-    response = mock_response_factory(
-        "https://github.com/owner/repo/network/dependents?dependent_type=REPOSITORY", html
-    )
+    response = mock_response_factory("https://github.com/owner/repo/network/dependents?dependent_type=REPOSITORY", html)
 
     with mock.patch("repo_stats.dependents.Fetcher.get") as mock_get:
         mock_get.return_value = response

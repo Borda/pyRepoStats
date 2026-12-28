@@ -15,6 +15,7 @@ repos:
       - id: trailing-whitespace
       - id: check-case-conflict
       - id: check-yaml
+        exclude: ^mkdocs\.yml$ # uses the MkDocs `!relative` tag; the strict docs build validates it
       - id: check-toml
       - id: check-json
       - id: check-added-large-files
@@ -22,7 +23,7 @@ repos:
       - id: detect-private-key
 
   - repo: https://github.com/codespell-project/codespell
-    rev: v2.4.2
+    rev: v2.4.3
     hooks:
       - id: codespell
         additional_dependencies: [tomli]
@@ -32,20 +33,21 @@ repos:
     rev: 1.0.0
     hooks:
       - id: mdformat
+        exclude: ^docs/contributing\.md$ # mdformat escapes the snippet include marker
         additional_dependencies:
           - mdformat-gfm
           - mdformat-black
           - mdformat_frontmatter
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.20
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         args: ["--fix"]
       - id: ruff-format
 
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: v3.9.4
+    rev: v3.10.1
     hooks:
       - id: prettier
         files: \.(json|yml|yaml|toml)$

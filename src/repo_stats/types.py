@@ -4,10 +4,10 @@ Copyright (C) 2020-2021 Jiri Borovec <...>
 Type definitions and enums for repo_stats.
 """
 
-from enum import Enum
+from enum import StrEnum
 
 
-class DependentType(str, Enum):
+class DependentType(StrEnum):
     """Type of dependents to fetch."""
 
     REPOSITORY = "REPOSITORY"

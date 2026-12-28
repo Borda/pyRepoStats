@@ -3,12 +3,13 @@ Copyright (C) 2020-2021 Jiri Borovec <...>
 """
 
 import logging
+import shutil
+import subprocess
 import warnings
-from typing import Optional
 
 import pandas as pd
+from github import Auth, GithubException
 from github import Github as GithubAPI
-from github import GithubException
 from tqdm import tqdm
 
 from repo_stats.dependents import fetch_dependents as fetch_dependents_impl
@@ -29,12 +30,15 @@ class GitHub(Host):
     URL_API = "https://api.github.com/repos"
     #: OS env. variable for getting Token
     OS_ENV_AUTH_TOKEN = "GH_API_TOKEN"
+    #: variables used by `gh` and GitHub Actions, tried after `GH_API_TOKEN`
+    OS_ENV_AUTH_TOKEN_FALLBACKS = ("GITHUB_TOKEN", "GH_TOKEN")
     #: if you have reached the number of free/allowed requests
     API_LIMIT_REACHED = False
     #: hint/explanation what happened
     API_LIMIT_MESSAGE = """
 Request failed, probably you have reached free/personal request's limit...
-To use higher limit generate personal auth token, see https://developer.github.com/v3/#rate-limiting
+Log in once with `gh auth login` (picked up automatically) or set `GH_API_TOKEN` / `GITHUB_TOKEN`,
+see https://developer.github.com/v3/#rate-limiting
 """
     #: define bot users as name pattern
     USER_BOTS = (
@@ -50,21 +54,40 @@ To use higher limit generate personal auth token, see https://developer.github.c
         self,
         repo_name: str,
         output_path: str,
-        auth_token: Optional[str] = None,
+        auth_token: str | None = None,
         min_contribution: int = 3,
+        resolve_auth: bool = True,
     ):
         super().__init__(
             repo_name=repo_name,
             output_path=output_path,
             auth_token=auth_token,
             min_contribution=min_contribution,
+            resolve_auth=resolve_auth,
         )
-        # Initialize PyGithub client with the auth token from instance (which may have been populated from env)
-        if self.auth_token:
-            self.github_client = GithubAPI(self.auth_token, timeout=self.REQUEST_TIMEOUT)
-        else:
-            self.github_client = GithubAPI(timeout=self.REQUEST_TIMEOUT)
+        # Initialize PyGithub client with the token resolved by the base class (argument, env or `gh` CLI)
+        auth = Auth.Token(self.auth_token) if self.auth_token else None
+        self.github_client = GithubAPI(auth=auth, timeout=self.REQUEST_TIMEOUT, per_page=100)
         self.repo = None
+
+    def _token_from_cli(self) -> str | None:
+        """Reuse the session of `gh auth login`; the token is read in-process and never printed, logged or stored."""
+        gh_exe = shutil.which("gh")
+        if not gh_exe:
+            return None
+        try:
+            # list args, no shell: the token goes through a pipe, never through argv, history or a file
+            out = subprocess.run(
+                [gh_exe, "auth", "token", "--hostname", "github.com"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                stdin=subprocess.DEVNULL,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return out.stdout.strip() or None if out.returncode == 0 else None
 
     def _fetch_info(self) -> list[dict]:
         """Download general package info."""
@@ -117,8 +140,9 @@ To use higher limit generate personal auth token, see https://developer.github.c
                         "comments_url": issue.comments_url,
                     }
 
-                    # Add PR-specific fields if it's a pull request
-                    if issue.pull_request:
+                    # Add PR-specific fields if it's a pull request; decide by the URL, because the listing has no
+                    # `pull_request` for a plain issue and reading it makes PyGithub send one more request
+                    if issue.html_url.endswith(f"/pull/{issue.number}"):
                         item["pull_request"] = {
                             "url": issue.pull_request.url,
                             "html_url": issue.pull_request.html_url,
@@ -135,7 +159,7 @@ To use higher limit generate personal auth token, see https://developer.github.c
 
         return items
 
-    def _request_comments(self, issue_number: int) -> Optional[list]:
+    def _request_comments(self, issue_number: int) -> list | None:
         """Request all comments from the issue life-time."""
         if GitHub.API_LIMIT_REACHED:
             return None
@@ -161,7 +185,7 @@ To use higher limit generate personal auth token, see https://developer.github.c
                 GitHub.API_LIMIT_REACHED = True
             return None
 
-    def _request_detail_pr(self, pr_number: int) -> Optional[dict]:
+    def _request_detail_pr(self, pr_number: int) -> dict | None:
         """Request PR status, in particular we want to distinguish between closed and merged ones."""
         if GitHub.API_LIMIT_REACHED:
             return None
@@ -206,7 +230,7 @@ To use higher limit generate personal auth token, see https://developer.github.c
         item.update(extras)
         return idx, item
 
-    def _request_review_comments(self, pr_number: int) -> Optional[list]:
+    def _request_review_comments(self, pr_number: int) -> list | None:
         """Request all review comments from a pull request."""
         if GitHub.API_LIMIT_REACHED:
             return None
@@ -327,10 +351,11 @@ To use higher limit generate personal auth token, see https://developer.github.c
 
         comments = []
         for item in tqdm(issues, desc="Parsing comments from all repo"):
-            item_comments = item["comments"] if isinstance(item["comments"], list) else []
-            item_comments += item.get("review_comments", [])
-            if not isinstance(item_comments, list):
-                continue
+            # build a new list, extending the cached one would store the review comments again with each update
+            item_comments = [
+                *(item["comments"] if isinstance(item["comments"], list) else []),
+                *item.get("review_comments", []),
+            ]
             comments += [
                 {
                     "parent_type": "PR" if "pull" in item["html_url"] else "issue",

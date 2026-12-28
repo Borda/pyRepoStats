@@ -1,21 +1,74 @@
 import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
+import matplotlib.pyplot as plt
+import pandas as pd
 import pytest
 
 from repo_stats.__main__ import cli_main
+from repo_stats.cli import analyze
+from repo_stats.data_io import convert_date
+from repo_stats.visual import draw_comments_timeline
 
 
 @pytest.fixture
 def temp_output_with_cache(tmp_path):
     """Create a temporary output directory with cached test data."""
-    # Copy the fixture data to the temp directory
-    fixture_file = Path(__file__).parent / "fixtures" / "dump-github_Borda-pyRepoStats.json"
-    if fixture_file.exists():
-        shutil.copy(fixture_file, tmp_path / "dump-github_Borda-pyRepoStats.json")
+    shutil.copy(Path(__file__).parent / "fixtures" / "dump-github_Borda-pyRepoStats.json", tmp_path)
     return str(tmp_path)
+
+
+def run_cli(args: str) -> None:
+    """Run the CLI entry point with a command line."""
+    with mock.patch("argparse._sys.argv", ["any.py", *args.split()]):
+        cli_main()
+
+
+def test_importing_cli_keeps_caller_display_setting():
+    """The display override belongs to the analyze command, not to importing the module."""
+    code = (
+        "import pandas as pd; pd.set_option('display.max_columns', 7); import repo_stats.cli; "
+        "print(pd.get_option('display.max_columns'))"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120)
+    assert done.stdout.strip() == "7"
+
+
+@pytest.mark.parametrize(
+    ("cli_args", "description"),
+    [
+        ("--help", "Scrape repository data from GitHub."),
+        ("--help", "Analyze repository data."),
+        ("analyze --help", "Define beginning time period."),
+    ],
+)
+def test_help_describes_commands_and_options(cli_args, description, capsys):
+    """The help shows the docstring texts, with only the declared dependencies installed."""
+    with pytest.raises(SystemExit, match="^0$"):
+        run_cli(cli_args)
+    # the parser wraps the text by the terminal width
+    assert description in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.parametrize("date", ["garbage", "2023-13-45", "9" * 30])
+def test_invalid_date_is_ignored_with_warning(date):
+    """Unparsable text, an impossible date and an out-of-bounds one all count as no date."""
+    with pytest.warns(UserWarning, match=f"invalid date format for input: {date}"):
+        assert convert_date(date) is None
+
+
+@mock.patch("repo_stats.cli.SHOW_FIGURES", False)
+def test_analysis_finishes_with_invalid_date(temp_output_with_cache):
+    """An invalid time bound warns and leaves the analysis without that bound."""
+    with pytest.warns(UserWarning, match="invalid date format for input: garbage"):
+        run_cli(
+            f"analyze Borda/pyRepoStats --output_path {temp_output_with_cache} --date_from garbage --users_summary+ all"
+        )
+    assert Path(temp_output_with_cache, "github_Borda-pyRepoStats_users-summary.csv").is_file()
 
 
 @pytest.mark.parametrize(
@@ -31,31 +84,49 @@ def temp_output_with_cache(tmp_path):
         "--min_contribution 1 --user_comments+ D --user_comments+ W --user_comments+ pr",
     ],
 )
+@mock.patch("repo_stats.cli.SHOW_FIGURES", False)
 def test_offline_github(cli_args, temp_output_with_cache):
     """Test CLI with offline mode using cached data."""
-    full_args = f"analyze Borda/pyRepoStats --output_path {temp_output_with_cache} {cli_args}"
-    with (
-        mock.patch("argparse._sys.argv", ["any.py"] + full_args.strip().split()),
-        mock.patch("repo_stats.cli.SHOW_FIGURES", False),
-    ):
-        cli_main()
+    run_cli(f"analyze Borda/pyRepoStats --output_path {temp_output_with_cache} {cli_args}")
+
+
+@mock.patch("repo_stats.cli.SHOW_FIGURES", False)
+@mock.patch("repo_stats.github.shutil.which", autospec=True, return_value="/usr/bin/gh")
+@mock.patch("repo_stats.github.subprocess.run", autospec=True)
+def test_offline_analysis_does_not_read_gh_credentials(run, which_mock, temp_output_with_cache, monkeypatch):
+    """Analyze cached data without invoking the GitHub credential helper."""
+    for name in ("GH_API_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    analyze("Borda/pyRepoStats", output_path=temp_output_with_cache)
+    run.assert_not_called()
+
+
+def test_unknown_timeline_option_is_refused(temp_output_with_cache, capsys):
+    """An unknown granularity or item type is a usage error that names the valid values."""
+    with pytest.raises(SystemExit, match="^2$"):
+        run_cli(
+            f"analyze Borda/pyRepoStats --output_path {temp_output_with_cache} --user_comments+ W --user_comments+ bug"
+        )
+    assert "'issue', 'pr', 'all'" in " ".join(capsys.readouterr().err.split())
+
+
+@pytest.mark.parametrize("n_users", [2, 25])
+def test_timeline_series_remain_visible_on_white(n_users):
+    """Keep contribution series distinguishable and visible against the chart background."""
+    data = pd.DataFrame({f"user{i}": [1, 2] for i in range(n_users)}, index=["2024-01", "2024-02"])
+    fig, _ = draw_comments_timeline(data)
+    colors = [collection.get_facecolor()[0][:3] for collection in fig.axes[0].collections]
+    assert len(colors) == n_users
+    assert len({tuple(color) for color in colors}) == n_users
+    assert all(max(abs(1 - component) for component in color) > 0.15 for color in colors)
+    plt.close(fig)
 
 
 @pytest.mark.skipif(
     not os.getenv("GH_API_TOKEN"),
     reason="requires GH_API_TOKEN environment variable for online tests",
 )
-@pytest.mark.parametrize(
-    "cli_args",
-    [
-        "Borda/pyRepoStats",
-    ],
-)
-def test_online_github(cli_args, tmp_path):
+@mock.patch("repo_stats.cli.SHOW_FIGURES", False)
+def test_online_github(tmp_path):
     """Test CLI with online mode (requires token)."""
-    full_args = f"scrape {cli_args} --output_path {tmp_path}"
-    with (
-        mock.patch("argparse._sys.argv", ["any.py"] + full_args.strip().split()),
-        mock.patch("repo_stats.cli.SHOW_FIGURES", False),
-    ):
-        cli_main()
+    run_cli(f"scrape Borda/pyRepoStats --output_path {tmp_path}")

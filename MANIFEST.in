@@ -10,22 +10,23 @@ include *.md
 # Include the license file
 include LICENSE
 
-# Include the visualisations
-recursive-include assets *.jpg *.png
-
 # Exclude Jupyter notebooks
 recursive-exclude notebooks *.ipynb *.txt
 exclude notebooks
 
-# Exclude the documentation files
+# Exclude the documentation files and the docs build hook
 recursive-exclude docs *
 exclude docs
+exclude docs_hooks.py
 
-# Include the Requirements
-include *.txt
+# Exclude the example workflow (action.yml is already covered by the yml exclusion)
+prune examples
+
+# Include the visualisations referenced by README (after the docs exclusion, order matters)
+recursive-include docs/images *.jpg *.png *.svg
 
 # Exclude build configs
-exclude *.yml *.yaml *.toml
+exclude *.yml *.yaml
 
 prune .git
 prune .github
