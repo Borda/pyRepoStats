@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## Unreleased
+
+### 🌱 Changed
+
+- The README is a short overview. The guide to the repo stats action moved to the documentation site, next to a new page on upgrading from v0.1.7. The input descriptions of the action now state the default title, what a missing package shows, when `history-limit` applies, and that a solid `background` replaces `theme`.
+
 ## [v0.2.0] — 2026-12-28
 
 ### 🚀 Added

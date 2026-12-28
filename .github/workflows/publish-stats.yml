@@ -15,11 +15,11 @@ on:
   workflow_call:
     inputs:
       package:
-        description: PyPI package whose downloads are recorded; none leaves the downloads out.
+        description: PyPI package whose downloads are recorded. Without it the image shows a dash for the downloads.
         type: string
         default: ""
       title:
-        description: Title drawn above the numbers (default none).
+        description: Title drawn above the numbers (default repository and period).
         type: string
         default: ""
       output:

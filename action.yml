@@ -8,7 +8,7 @@ inputs:
     required: false
     default: ${{ github.repository }}
   package:
-    description: PyPI package whose downloads are recorded; none leaves the downloads out.
+    description: PyPI package whose downloads are recorded. Without it the image shows a dash for the downloads; leave them out with `show`.
     required: false
     default: ""
   frequency:
@@ -20,7 +20,7 @@ inputs:
     required: false
     default: ""
   history-limit:
-    description: Number of periods kept in the file, 1 to 2000 (default depends on frequency).
+    description: Number of periods kept in the file, 1 to 2000 (default depends on frequency). Applied when a run adds a new period.
     required: false
     default: ""
   output:
@@ -28,7 +28,7 @@ inputs:
     required: false
     default: ""
   title:
-    description: Title drawn above the three numbers, up to 80 characters (default none).
+    description: Title drawn above the numbers, up to 80 characters (default repository and period, such as owner/name weekly growth).
     required: false
     default: ""
   show:
@@ -36,15 +36,15 @@ inputs:
     required: false
     default: ""
   colors:
-    description: 'Colors of the series as a JSON object, for example {"stars": "#b8860b", "used_by": "purple", "downloads": "#2a78d6"}. Each value is #rgb, #rrggbb or a color name; a series left out keeps its built-in color.'
+    description: 'Colors of the series as a JSON object, for example {"stars": "#b8860b", "used_by": "purple", "downloads": "#2a78d6"}. Each value is #rgb, #rrggbb or one of the color names listed in docs/action.md; a series left out keeps its built-in color.'
     required: false
     default: ""
   background:
-    description: "Background of the image as #rgb, #rrggbb or a color name (default none)."
+    description: "Background of the image as #rgb, #rrggbb, transparent or one of the color names listed in docs/action.md (default none)."
     required: false
     default: ""
   theme:
-    description: light, dark or auto (follows prefers-color-scheme inside the SVG); default light.
+    description: light, dark or auto (follows prefers-color-scheme inside the SVG); default light. A solid background replaces the theme.
     required: false
     default: ""
   token:
@@ -62,7 +62,7 @@ inputs:
 
 outputs:
   changed:
-    description: "true when the content of the file changed, false when this run wrote identical content."
+    description: "true when this run wrote new content, false when the result was identical and the file was not written."
     value: ${{ steps.stats.outputs.changed }}
   path:
     description: Path of the SVG relative to the workspace.
