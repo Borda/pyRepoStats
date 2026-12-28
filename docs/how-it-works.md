@@ -2,11 +2,11 @@
 
 ## Scraping is incremental
 
-The `scrape` command first asks GitHub for the cheap listing of all issues and PRs, then compares the `updated_at` stamp of each item with the cache. Only new or changed items get a detailed request for comments and reviews. The cache is written as `dump-github_<owner>-<repo>.json` in the output folder after fetching and preprocessing. An interrupted run can lose its unsaved progress or leave an incomplete cache if interrupted during the write.
+The `scrape` command first asks GitHub for the cheap listing of all issues and PRs, then compares the `updated_at` stamp of each item with the cache. Only new or changed items get a detailed request for comments and reviews. The cache is written as `dump-github_<owner>-<repo>.json` in the output folder at the end of the run, in one step, so an interrupted run loses its progress but keeps the previous cache.
 
 ![Incremental cache: only new or changed items are fetched](images/incremental-cache.svg)
 
-If GitHub rate-limits the initial issue and PR listing, the scrape exits before saving any new progress. If the limit is reached while fetching details and the cache save completes, the next `scrape` can reuse the saved work and retry unfinished items.
+If GitHub rate-limits the initial issue and PR listing, the scrape exits before saving any new progress. If the limit is reached while fetching details and resets within a minute, the run waits. Otherwise it saves the finished items and ends, and the next `scrape` fetches only the unfinished ones. The same holds when a single item fails or the connection drops: after three connection failures in a row the run stops and saves what it has.
 
 ## Analysis filters out the noise
 

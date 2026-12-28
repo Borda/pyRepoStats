@@ -19,7 +19,9 @@ jobs:
       matrix:
         os: ["ubuntu-latest", "windows-latest", "macOS-latest"]
         python-version: ["3.12", "3.15"]
-        requires: ["latest"] # 'minimal',
+        requires: ["latest"]
+        include:
+          - { os: "ubuntu-latest", python-version: "3.12", requires: "minimal" }
     env:
       # suppress showing figures as it may bail on server without display
       SHOW_FIGURE: 0
@@ -52,6 +54,14 @@ jobs:
         run: |
           pip --version
           pip install -e . -r tests/requirements.txt
+          pip list
+
+      # after the test tools, which would raise some of these versions again
+      - name: Install the lowest supported dependencies
+        if: matrix.requires == 'minimal'
+        run: |
+          pip install uv
+          uv pip install --system --upgrade --resolution lowest-direct -e .
           pip list
 
       - name: Tests and coverage
