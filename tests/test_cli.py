@@ -28,6 +28,20 @@ def run_cli(args: str) -> None:
         cli_main()
 
 
+def test_missing_cache_explains_how_to_fetch(tmp_path):
+    """Offline analysis exits cleanly with both ways to fetch missing data."""
+    result = subprocess.run(
+        [sys.executable, "-m", "repo_stats", "analyze", "o/r", "--output_path", str(tmp_path)],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+    assert result.returncode != 0
+    assert "Traceback" not in result.stderr
+    assert "scrape" in result.stderr
+    assert "--offline false" in result.stderr
+
+
 def test_importing_cli_keeps_caller_display_setting():
     """The display override belongs to the analyze command, not to importing the module."""
     code = (

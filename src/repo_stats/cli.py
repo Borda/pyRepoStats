@@ -85,6 +85,10 @@ def analyze(
 
     # Load data (offline by default, can fetch fresh data if offline=False)
     host.fetch_data(offline=offline)
+    if offline and host.DATA_KEY_RAW_TICKETS not in host.data:
+        raise SystemExit(
+            f"No cache. Run 'repostat scrape {github_repo}' with the same --output_path or retry with --offline false."
+        )
     if not offline and host.outdated > 0:
         exit("The update failed to complete, please try it again or run offline.")
 
