@@ -11,7 +11,7 @@ from github import GithubException
 from github.Issue import Issue
 from requests.exceptions import ReadTimeout
 
-from repo_stats.github import GitHub
+from repo_stats.hosts import GitHub
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dump-github_Borda-pyRepoStats.json"
 

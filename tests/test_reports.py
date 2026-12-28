@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
-from repo_stats.github import GitHub
+from repo_stats.hosts import GitHub
 from repo_stats.stats import compute_user_comment_timeline, compute_users_summary
 from repo_stats.visual import draw_comments_timeline
 

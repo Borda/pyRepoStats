@@ -138,8 +138,8 @@ def test_offline_github(cli_args, temp_output_with_cache):
 
 
 @mock.patch("repo_stats.cli.SHOW_FIGURES", False)
-@mock.patch("repo_stats.github.shutil.which", autospec=True, return_value="/usr/bin/gh")
-@mock.patch("repo_stats.github.subprocess.run", autospec=True)
+@mock.patch("repo_stats.hosts.github.shutil.which", autospec=True, return_value="/usr/bin/gh")
+@mock.patch("repo_stats.hosts.github.subprocess.run", autospec=True)
 def test_offline_analysis_does_not_read_gh_credentials(run, which_mock, temp_output_with_cache, monkeypatch):
     """Analyze cached data without invoking the GitHub credential helper."""
     for name in ("GH_API_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):

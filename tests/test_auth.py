@@ -2,7 +2,7 @@ from unittest import mock
 
 import pytest
 
-from repo_stats.github import GitHub
+from repo_stats.hosts import GitHub
 
 _ENV_NAMES = ("GH_API_TOKEN", "GITHUB_TOKEN", "GH_TOKEN")
 
@@ -26,7 +26,7 @@ def _clean_env(monkeypatch):
         ),
     ],
 )
-@mock.patch("repo_stats.github.subprocess.run", autospec=True)
+@mock.patch("repo_stats.hosts.github.subprocess.run", autospec=True)
 def test_token_priority(run, env, explicit, expected, tmp_path, monkeypatch):
     """Explicit argument beats env variables, which beat the `gh` CLI."""
     for name, value in env.items():
@@ -35,9 +35,9 @@ def test_token_priority(run, env, explicit, expected, tmp_path, monkeypatch):
     run.assert_not_called()
 
 
-@mock.patch("repo_stats.github.shutil.which", autospec=True, return_value="/usr/bin/gh")
+@mock.patch("repo_stats.hosts.github.shutil.which", autospec=True, return_value="/usr/bin/gh")
 @mock.patch(
-    "repo_stats.github.subprocess.run", autospec=True, return_value=mock.Mock(stdout="cli-token\n", returncode=0)
+    "repo_stats.hosts.github.subprocess.run", autospec=True, return_value=mock.Mock(stdout="cli-token\n", returncode=0)
 )
 def test_token_from_gh_cli(run, which_mock, tmp_path):
     assert GitHub("a/b", str(tmp_path)).auth_token == "cli-token"
@@ -48,8 +48,8 @@ def test_token_from_gh_cli(run, which_mock, tmp_path):
 
 
 @pytest.mark.parametrize("which", [None, "/usr/bin/gh"])
-@mock.patch("repo_stats.github.subprocess.run", autospec=True, return_value=mock.Mock(stdout="", returncode=1))
+@mock.patch("repo_stats.hosts.github.subprocess.run", autospec=True, return_value=mock.Mock(stdout="", returncode=1))
 def test_token_cli_unavailable(run_mock, tmp_path, which):
     """Missing `gh` or a logged-out `gh` falls back to anonymous access."""
-    with mock.patch("repo_stats.github.shutil.which", autospec=True, return_value=which):
+    with mock.patch("repo_stats.hosts.github.shutil.which", autospec=True, return_value=which):
         assert GitHub("a/b", str(tmp_path)).auth_token is None

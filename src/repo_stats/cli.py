@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from jsonargparse.typing import SecretStr
 
-from repo_stats.github import GitHub
+from repo_stats.hosts import GitHub
 from repo_stats.stats import DATETIME_FREQ
 
 PATH_ROOT = os.path.dirname(os.path.dirname(__file__))
