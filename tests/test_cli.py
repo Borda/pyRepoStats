@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
-from repo_stats.__main__ import cli_main
+from repo_stats.__main__ import cli_main, commands
 from repo_stats.cli import analyze
 from repo_stats.data_io import convert_date
 from repo_stats.visual import draw_comments_timeline
@@ -66,6 +66,39 @@ def test_help_describes_commands_and_options(cli_args, description, capsys):
         run_cli(cli_args)
     # the parser wraps the text by the terminal width
     assert description in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.parametrize("command", ["scrape", "analyze"])
+def test_print_config_masks_auth_token(command, capsys):
+    """Keep the supplied token out of both output streams when printing configuration."""
+    with pytest.raises(SystemExit, match="^0$"):
+        run_cli(f"{command} o/r --auth_token sample-sentinel --print_config")
+    output = capsys.readouterr()
+    assert "sample-sentinel" not in output.out + output.err
+    assert "auth_token:" in output.out
+    assert "**********" in output.out
+
+
+@pytest.mark.parametrize("command", ["scrape", "analyze"])
+@mock.patch("repo_stats.cli.GitHub", autospec=True, side_effect=RuntimeError("stop at GitHub"))
+def test_cli_passes_plain_token_to_github(github, command):
+    """CLI parsing preserves the original token for GitHub authentication."""
+    with pytest.raises(RuntimeError, match="stop at GitHub"):
+        run_cli(f"{command} o/r --auth_token sample-sentinel")
+    token = github.call_args.kwargs["auth_token"]
+    assert isinstance(token, str)
+    assert token == "sample-sentinel"
+
+
+@pytest.mark.parametrize("command", ["scrape", "analyze"])
+@mock.patch("repo_stats.cli.GitHub", autospec=True, side_effect=RuntimeError("stop at GitHub"))
+def test_python_passes_plain_token_to_github(github, command):
+    """Python callers can continue passing ordinary strings directly."""
+    with pytest.raises(RuntimeError, match="stop at GitHub"):
+        commands[command]("o/r", auth_token="sample-sentinel")
+    token = github.call_args.kwargs["auth_token"]
+    assert isinstance(token, str)
+    assert token == "sample-sentinel"
 
 
 @pytest.mark.parametrize("date", ["garbage", "2023-13-45", "9" * 30])

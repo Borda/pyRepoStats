@@ -2,15 +2,132 @@
 
 import json
 import shutil
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 import pytest
+from github import GithubException, RateLimitExceededException
 from github.Issue import Issue
+from requests.exceptions import ReadTimeout
 
 from repo_stats.github import GitHub
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dump-github_Borda-pyRepoStats.json"
+
+
+def _scraper(tmp_path, count=3):
+    """Provide a repeatable issue listing and serializable repository info at the PyGithub boundary."""
+    host = GitHub("o/r", str(tmp_path), auth_token="dummy-token")
+    host.repo = mock.MagicMock(
+        full_name="o/r", description="", stargazers_count=0, forks_count=0, open_issues_count=count
+    )
+    host.repo.name = "r"
+    listing = host.repo.get_issues.return_value
+    listing.totalCount = count
+    listing.__iter__.return_value = [
+        mock.Mock(
+            number=i,
+            html_url=f"https://github.com/o/r/issues/{i}",
+            url=f"issues/{i}",
+            state="open",
+            title="issue",
+            user=None,
+            created_at=datetime(2024, 1, 1),
+            updated_at=datetime(2024, 1, 2),
+            closed_at=None,
+            comments=0,
+            comments_url=f"issues/{i}/comments",
+        )
+        for i in range(1, count + 1)
+    ]
+    return host
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        pytest.param(ReadTimeout("dummy-token"), "ReadTimeout", id="timeout"),
+        pytest.param(GithubException(404, {"message": "dummy-token"}), "404", id="missing"),
+        pytest.param(GithubException(403, {"message": "dummy-token"}), "403", id="forbidden"),
+    ],
+)
+def test_scrape_retries_only_failed_issue(tmp_path, caplog, error, reason):
+    """Save completed neighbors and retry just the failed issue without leaking exception text."""
+    host = _scraper(tmp_path)
+    host.repo.get_issue.side_effect = [mock.MagicMock(), error, mock.MagicMock()]
+    host.fetch_data()
+
+    tickets = json.loads((tmp_path / "dump-github_o-r.json").read_text(encoding="utf-8"))["raw_tickets"]
+    assert tickets["1"]["comments"] == tickets["3"]["comments"] == []
+    assert tickets["2"]["updated_at"] is None
+    assert host.outdated == 1
+    assert any("2" in message and reason in message for message in caplog.messages)
+    assert "dummy-token" not in caplog.text
+    assert host.API_LIMIT_MESSAGE not in caplog.text
+
+    retry = _scraper(tmp_path)
+    retry.fetch_data()
+    retry.repo.get_issue.assert_called_once_with(2)
+    assert retry.outdated == 0
+
+
+@pytest.mark.parametrize("error", [RateLimitExceededException(403, {}), GithubException(429, {})])
+def test_limit_stops_only_current_scrape(tmp_path, caplog, error):
+    """Keep earlier work on a limit and allow the next instance to resume."""
+    host = _scraper(tmp_path)
+    host.repo.get_issue.side_effect = [mock.MagicMock(), error]
+    host.fetch_data()
+
+    assert host.repo.get_issue.call_args_list == [mock.call(1), mock.call(2)]
+    assert host.API_LIMIT_MESSAGE in caplog.text
+    assert host.outdated == 2
+    tickets = json.loads((tmp_path / "dump-github_o-r.json").read_text(encoding="utf-8"))["raw_tickets"]
+    assert tickets["1"]["comments"] == []
+    assert tickets["2"]["updated_at"] is tickets["3"]["updated_at"] is None
+
+    retry = _scraper(tmp_path)
+    retry.fetch_data()
+    assert retry.repo.get_issue.call_args_list == [mock.call(2), mock.call(3)]
+    assert retry.outdated == 0
+
+
+@pytest.mark.parametrize("stage", ["details", "reviews"])
+def test_pull_timeout_leaves_overview_for_retry(tmp_path, stage):
+    """Keep the original PR overview when fetching details or review comments times out."""
+    host = _scraper(tmp_path)
+    pull = mock.Mock(merged=True, merged_at=None, url="pull/1", html_url="https://github.com/o/r/pull/1")
+    pull.get_review_comments.side_effect = ReadTimeout
+    host.repo.get_pull.side_effect = [ReadTimeout] if stage == "details" else [pull, pull]
+    overview = {"number": 1, "html_url": pull.html_url, "state": "closed", "updated_at": "2024-01-02"}
+
+    tickets = host._update_details({}, {"1": overview.copy()})
+
+    assert tickets["1"] == {**overview, "updated_at": None, "fetch_failed": True}
+    host.repo.get_issue.assert_not_called()
+
+
+def test_failed_issues_do_not_block_the_others(tmp_path):
+    """Items that failed in one run come after the ones that run never reached."""
+    host = _scraper(tmp_path, count=5)
+    host.repo.get_issue.side_effect = ReadTimeout
+    host.fetch_data()
+
+    retry = _scraper(tmp_path, count=5)
+    retry.fetch_data()
+    assert retry.repo.get_issue.call_args_list == [mock.call(i) for i in (4, 5, 1, 2, 3)]
+
+
+def test_transport_streak_resets_after_success(tmp_path, caplog):
+    """Stop after three consecutive failed items, excluding failures before a success."""
+    host = _scraper(tmp_path, count=6)
+    host.repo.get_issue.side_effect = [ReadTimeout, mock.MagicMock(), ReadTimeout, ReadTimeout, ReadTimeout]
+    host.fetch_data()
+
+    assert host.repo.get_issue.call_args_list == [mock.call(i) for i in range(1, 6)]
+    assert host.outdated == 5
+    assert host.data["raw_tickets"]["6"]["updated_at"] is None
+    assert host.API_LIMIT_MESSAGE not in caplog.text
 
 
 @pytest.fixture
