@@ -56,7 +56,7 @@ repostat scrape owner/name --output_path ./stats
 repostat analyze owner/name --output_path ./stats --min_contribution 5 --users_summary+ "merged PRs" --users_summary+ "opened issues" --user_comments+ W
 ```
 
-In Python code, replace `import repostats` with `import repo_stats`.
+In Python code, replace `import repostats` with `import repo_stats`. The modules `host` and `github` are now the package `repo_stats.hosts`, so write `from repo_stats.hosts import GitHub`. The two report methods of `Host` are functions in `repo_stats.report`.
 
 ## Cache and output files
 

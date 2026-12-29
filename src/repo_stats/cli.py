@@ -10,7 +10,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from jsonargparse.typing import SecretStr
 
-from repo_stats.github import GitHub
+from repo_stats.hosts import GitHub
+from repo_stats.report import print_users_summary, show_user_comments
 from repo_stats.stats import DATETIME_FREQ
 
 PATH_ROOT = os.path.dirname(os.path.dirname(__file__))
@@ -103,7 +104,7 @@ def analyze(
 
     logging.info("Process requested stats...")
     if users_summary:
-        host.print_users_summary(columns=users_summary)
+        print_users_summary(host, columns=users_summary)
 
     if user_comments:
         freqs = [f for f in user_comments if f in DATETIME_FREQ]
@@ -117,7 +118,7 @@ def analyze(
         for freq in freqs:
             for tp in types:
                 tp = "" if tp.lower() == "all" else tp
-                host.show_user_comments(freq=freq, parent_type=tp, show_fig=SHOW_FIGURES, fig_format=figure_format)
+                show_user_comments(host, freq=freq, parent_type=tp, show_fig=SHOW_FIGURES, fig_format=figure_format)
 
     # at the end show all figures
     if SHOW_FIGURES:

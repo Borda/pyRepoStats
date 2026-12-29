@@ -8,7 +8,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
-from repo_stats.github import GitHub
+from repo_stats.hosts import GitHub
+from repo_stats.report import print_users_summary, show_user_comments
 from repo_stats.stats import compute_user_comment_timeline, compute_users_summary
 from repo_stats.visual import draw_comments_timeline
 
@@ -54,7 +55,7 @@ def test_exported_summary_sorts_ties_by_name(tmp_path):
         {"type": "issue", "state": "open", "author": "zoe", "commenters": ["amy"]},
         {"type": "PR", "state": "open", "author": "bob", "commenters": []},
     ]
-    csv_path = host.print_users_summary(["opened issues"])
+    csv_path = print_users_summary(host, ["opened issues"])
     assert list(pd.read_csv(csv_path, index_col="user").index) == ["zoe", "amy", "bob"]
 
 
@@ -62,12 +63,12 @@ def test_rerun_without_tickets_removes_outdated_summary(tmp_path, caplog):
     """A run without tickets deletes the summary of an earlier run, and no other file."""
     host = GitHub("o/r", output_path=str(tmp_path), resolve_auth=False)
     host.data[host.DATA_KEY_SIMPLE] = [{"type": "issue", "state": "open", "author": "amy", "commenters": []}]
-    csv_path = host.print_users_summary(["opened issues"])
+    csv_path = print_users_summary(host, ["opened issues"])
     other = tmp_path / "github_o-other_users-summary.csv"
     other.touch()
 
     host.data[host.DATA_KEY_SIMPLE] = []
-    assert host.print_users_summary(["opened issues"]) is None
+    assert print_users_summary(host, ["opened issues"]) is None
 
     assert list(tmp_path.iterdir()) == [other]
     assert csv_path in caplog.text
@@ -85,7 +86,7 @@ def issue_comments(tmp_path):
 
 def test_no_matching_comments_skips_report(issue_comments, tmp_path, caplog):
     """An unmatched parent type produces a warning and no files."""
-    assert issue_comments.show_user_comments(parent_type="pr") is None
+    assert show_user_comments(issue_comments, parent_type="pr") is None
     assert not list(tmp_path.iterdir())
     assert any(record.levelno == logging.WARNING for record in caplog.records)
 
@@ -94,7 +95,7 @@ def test_no_matching_comments_skips_report(issue_comments, tmp_path, caplog):
 def test_below_minimum_writes_only_csv(issue_comments, tmp_path, caplog, fig_format):
     """Keep all contributions in the CSV without opening a figure."""
     before = plt.get_fignums()
-    csv_path, figure_path = issue_comments.show_user_comments(freq="M", fig_format=fig_format)
+    csv_path, figure_path = show_user_comments(issue_comments, freq="M", fig_format=fig_format)
     assert figure_path is None
     assert list(tmp_path.iterdir()) == [Path(csv_path)]
     assert pd.read_csv(csv_path, index_col=0).to_dict() == {"amy": {"2024-01": 1}}
@@ -109,14 +110,14 @@ def test_below_minimum_writes_only_csv(issue_comments, tmp_path, caplog, fig_for
 def test_rerun_removes_only_its_outdated_files(issue_comments, tmp_path, caplog, comment_count, outdated):
     """A run that skips a file deletes the one an earlier run saved under that name, and no other file."""
     issue_comments.min_contribution_count = 1
-    saved = issue_comments.show_user_comments(freq="M", show_fig=False)
+    saved = show_user_comments(issue_comments, freq="M", show_fig=False)
     (tmp_path / "github_o-r_user-comments_freq_M_type_all.png").touch()  # another figure format
     (tmp_path / "github_o-r_user-comments_freq_W_type_all.csv").touch()  # another frequency
     before = set(tmp_path.iterdir())
 
     issue_comments.min_contribution_count = 3
     issue_comments.data[issue_comments.DATA_KEY_COMMENTS] = issue_comments.data["comments_timeline"][:comment_count]
-    issue_comments.show_user_comments(freq="M", show_fig=False)
+    show_user_comments(issue_comments, freq="M", show_fig=False)
 
     removed = before - set(tmp_path.iterdir())
     assert removed == {Path(path) for path in saved if Path(path).suffix in outdated}
@@ -129,14 +130,14 @@ def test_rerun_keeps_file_in_format_never_saved(issue_comments, tmp_path, commen
     notes = tmp_path / "github_o-r_user-comments_freq_M_type_all.txt"
     notes.touch()
     issue_comments.data[issue_comments.DATA_KEY_COMMENTS] = issue_comments.data["comments_timeline"][:comment_count]
-    issue_comments.show_user_comments(freq="M", show_fig=False, fig_format="txt")
+    show_user_comments(issue_comments, freq="M", show_fig=False, fig_format="txt")
     assert notes.exists()
 
 
-@mock.patch("repo_stats.host.os.remove", autospec=True, side_effect=PermissionError("in use"))
+@mock.patch("repo_stats.report.os.remove", autospec=True, side_effect=PermissionError("in use"))
 def test_locked_outdated_figure_keeps_new_table(remove, issue_comments, caplog):
     """A figure that cannot be deleted does not cost the table of this run."""
-    csv_path, figure_path = issue_comments.show_user_comments(freq="M", show_fig=False)
+    csv_path, figure_path = show_user_comments(issue_comments, freq="M", show_fig=False)
     assert Path(csv_path).exists()
     assert figure_path is None
     assert "Could not remove the outdated file" in caplog.text

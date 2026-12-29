@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### ⚠️ Breaking Changes
+
+- Python imports only, the command line is unchanged: `repo_stats.host` and `repo_stats.github` are now the package `repo_stats.hosts`, which exports `Host` and `GitHub`. The methods `Host.print_users_summary` and `Host.show_user_comments` are functions of `repo_stats.report` that take the host as first argument, and the file name templates `CSV_USERS_SUMMARY`, `CSV_USER_COMMENTS` and `PDF_USER_COMMENTS` moved there with them. ([#100](https://github.com/Borda/pyRepoStats/pull/100))
+
 ### 🔧 Fixed
 
 - `analyze` deletes the user summary of an earlier run when the repository has no issues or pull requests, so an old table no longer passes for a current one. ([#106](https://github.com/Borda/pyRepoStats/pull/106))

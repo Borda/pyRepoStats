@@ -12,7 +12,7 @@ from github import Github as GithubAPI
 from requests.exceptions import RequestException
 from tqdm import tqdm
 
-from repo_stats.host import Host
+from repo_stats.hosts.base import Host
 
 
 class GitHub(Host):

@@ -11,7 +11,7 @@ from github import GithubException, RateLimitExceededException
 from github.Issue import Issue
 from requests.exceptions import ReadTimeout
 
-from repo_stats.github import GitHub
+from repo_stats.hosts import GitHub
 from repo_stats.stats import compute_user_comment_timeline
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dump-github_Borda-pyRepoStats.json"

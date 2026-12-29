@@ -22,16 +22,17 @@ The project needs Python 3.12 or newer. Linting and formatting are pinned in `.p
 
 ## Project structure
 
-| Path                      | Content                                                                                   |
-| ------------------------- | ----------------------------------------------------------------------------------------- |
-| `src/repo_stats/`         | the `repostat` command: `scrape` and `analyze`, the GitHub reader, the cache, the reports |
-| `src/repo_stats/metrics/` | the code behind the repo stats action, on the standard library only                       |
-| `action.yml`              | the action, which starts `repo_stats.metrics`                                             |
-| `.github/workflows/`      | CI, and `publish-stats.yml`, the reusable workflow that other repositories call           |
-| `.github/scripts/`        | scripts that the workflows run                                                            |
-| `examples/`               | an example workflow for users of the action                                               |
-| `tests/`                  | tests of the command, and of the action in `tests/metrics/`                               |
-| `docs/`                   | pages of the documentation site; `mkdocs.yml` holds the navigation                        |
+| Path                      | Content                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| `src/repo_stats/`         | the `repostat` command: `scrape` and `analyze`, the cache, the reports          |
+| `src/repo_stats/hosts/`   | the readers of Git hosts, today only GitHub                                     |
+| `src/repo_stats/metrics/` | the code behind the repo stats action, on the standard library only             |
+| `action.yml`              | the action, which starts `repo_stats.metrics`                                   |
+| `.github/workflows/`      | CI, and `publish-stats.yml`, the reusable workflow that other repositories call |
+| `.github/scripts/`        | scripts that the workflows run                                                  |
+| `examples/`               | an example workflow for users of the action                                     |
+| `tests/`                  | tests of the command, and of the action in `tests/metrics/`                     |
+| `docs/`                   | pages of the documentation site; `mkdocs.yml` holds the navigation              |
 
 ## Reporting bugs
 
