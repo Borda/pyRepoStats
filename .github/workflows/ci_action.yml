@@ -12,6 +12,7 @@ on:
       - examples/**
       - src/repo_stats/**
       - tests/action_upstream.py
+      - .github/scripts/**
       - .github/workflows/ci_action.yml
 
 permissions:
@@ -43,18 +44,7 @@ jobs:
           echo "open('shadow-marker', 'w').close()" > sitecustomize.py
 
       - name: Start the stand-in upstream
-        run: |
-          python3 -I action-under-test/tests/action_upstream.py upstream-port.txt &
-          server=$!
-          for _ in $(seq 50); do
-            test -s upstream-port.txt && break
-            kill -0 "$server" || { echo "the stand-in upstream exited before it was ready" >&2; exit 1; }
-            sleep 0.2
-          done
-          test -s upstream-port.txt
-          echo "REPO_STATS_TEST_GITHUB_API_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
-          echo "REPO_STATS_TEST_PYPISTATS_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
-          echo "REPO_STATS_TEST_DEPENDENTS_URL=http://127.0.0.1:$(cat upstream-port.txt)" >> "$GITHUB_ENV"
+        run: bash action-under-test/.github/scripts/start_upstream.sh
 
       # the runs below share one date, or a job that crosses midnight before a new week would see another period
       - name: Fix the date to a week ago
@@ -110,22 +100,7 @@ jobs:
           token: stand-in-token
 
       - name: Check that the inputs shaped the file
-        run: |
-          for wanted in 'Widget numbers' '#123456' '#234567' '#345678' '.bg{fill:transparent}' prefers-color-scheme; do
-            grep -qF "$wanted" out/styled.svg || { echo "missing from the file: $wanted" >&2; exit 1; }
-          done
-          python3 -I - <<'PY'
-          import sys
-          from pathlib import Path
-
-          sys.path.insert(0, "action-under-test/src")
-          from repo_stats.metrics.state import parse_state
-
-          state = parse_state(Path("out/styled.svg").read_text(encoding="utf-8"))
-          assert state.frequency.value == "day", state.frequency
-          assert state.package == "acme-widget", state.package
-          assert state.history[-1].stars == 101, "the token input did not reach the request"
-          PY
+        run: python3 -I action-under-test/.github/scripts/check_styled_svg.py
 
       # the repository does not exist upstream, so this passes only when nothing is fetched
       - uses: ./action-under-test
@@ -189,20 +164,4 @@ jobs:
           SECOND: ${{ steps.second.outputs.changed }}
           ROLLOVER: ${{ steps.rollover.outputs.changed }}
           HOSTILE_PATH: ${{ steps.hostile.outputs.path }}
-        run: |
-          test "$FIRST" = true
-          test "$FIRST_PATH" = out/stats.svg
-          test -s out/stats.svg
-          test "$SECOND" = false
-          test "$ROLLOVER" = true
-          test "$HOSTILE_PATH" = '$(touch pwned).svg'
-          test -f '$(touch pwned).svg'
-          test ! -e pwned
-          test ! -e shadow-marker
-          test "$REFUSED" = failure
-          test ! -e out/refused.svg
-          test "$BADCOLORS" = failure
-          test ! -e out/badcolors.svg
-          test "$NOSTARS" = failure
-          test "$NOSTARS_CHANGED" != true
-          cmp stats-before.svg out/stats.svg
+        run: bash action-under-test/.github/scripts/check_action_runs.sh

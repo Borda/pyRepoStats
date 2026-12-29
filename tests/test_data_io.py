@@ -24,12 +24,20 @@ def test_serialization_failure_preserves_cache(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == [cache]
 
 
+@pytest.mark.parametrize(
+    "mode",
+    [
+        pytest.param(0o644, id="writable"),
+        pytest.param(0o444, id="read-only"),  # Windows refuses to delete a file with this mode
+    ],
+)
 @mock.patch("repo_stats.data_io.os.replace", autospec=True, side_effect=PermissionError("denied"))
-def test_failed_replace_preserves_cache(replace, tmp_path: Path) -> None:
+def test_failed_replace_preserves_cache(replace, tmp_path: Path, mode: int) -> None:
     """A failed replacement must also clean up the completed temporary file."""
     cache = tmp_path / "dump-_owner-repo.json"
     original = b'{"item": "old"}'
     cache.write_bytes(original)
+    cache.chmod(mode)
 
     with pytest.raises(PermissionError, match="denied"):
         save_data({"item": "new"}, str(tmp_path), "owner/repo")

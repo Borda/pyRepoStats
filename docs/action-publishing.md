@@ -4,7 +4,7 @@ How to run the [repo stats action](action.md) on a schedule and where to put the
 
 ## Reusable workflow
 
-[publish-stats.yml](https://github.com/Borda/pyRepoStats/blob/main/.github/workflows/publish-stats.yml) records the stats and keeps one pull request open with the newest SVG. Merge it whenever the default branch should catch up; later runs continue from the version in the open pull request. Once that pull request is merged or closed, they continue from the file on the branch the workflow runs on. To run the workflow on several branches, give each its own `branch` input: a run stops with an error when the update branch has an open pull request into another branch.
+[publish-stats.yml](https://github.com/Borda/pyRepoStats/blob/main/.github/workflows/publish-stats.yml) records the stats and keeps one pull request open with the newest SVG. Merge it whenever the default branch should catch up; later runs continue from the version in the open pull request. Once that pull request is merged or closed, they continue from the file on the branch the workflow runs on. To run the workflow on several branches, give each its own `branch` input: a run stops with an error when the update branch has an open pull request into another branch. Merge the open pull request before you change `branch`: a run with the new name does not see the periods that wait in the old one. The commit and the pull request name the recorded ISO week, such as `docs: update repo stats 2026/52`.
 
 ```yaml
 name: Repo stats
@@ -23,12 +23,12 @@ jobs:
       package: <PyPI project name> # optional
 ```
 
-| Input     | Default                 | Meaning                                              |
-| :-------- | :---------------------- | :--------------------------------------------------- |
-| `package` | none                    | PyPI package whose downloads are recorded            |
-| `title`   | repository and period   | title above the numbers                              |
-| `output`  | `assets/repo-stats.svg` | path of the SVG in the repository, without a comma   |
-| `branch`  | `repo-stats-update`     | branch of the pull request; the workflow rewrites it |
+| Input     | Default                 | Meaning                                                                               |
+| :-------- | :---------------------- | :------------------------------------------------------------------------------------ |
+| `package` | none                    | PyPI package whose downloads are recorded                                             |
+| `title`   | repository and period   | title above the numbers                                                               |
+| `output`  | `assets/repo-stats.svg` | path of the SVG in the repository, without a comma, a newline or trailing white space |
+| `branch`  | `repo-stats-update`     | branch of the pull request; the workflow rewrites it                                  |
 
 With the default token, the repository must allow GitHub Actions to create pull requests (Settings, Actions, General), and workflows do not run on the pull request. Pass `secrets: { token: ... }` with a personal access token or an app token when required checks have to run. The commit and the pull request come from [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request). For the other [inputs](action.md#inputs), use the action in your own workflow.
 

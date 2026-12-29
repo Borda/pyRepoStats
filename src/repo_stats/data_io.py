@@ -105,7 +105,9 @@ def save_data(data: dict, path_dir: str, repo_name: str, host: str = "") -> str:
             json.dump(data, fopen, ensure_ascii=False)
         os.replace(temporary, target)
     finally:
-        temporary.unlink(missing_ok=True)
+        if temporary.exists():
+            temporary.chmod(0o600)  # Windows does not delete a file with the mode of a read-only cache
+            temporary.unlink()
 
     return cache_path
 

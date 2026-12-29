@@ -2,7 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
-## [v0.2.1] — 2026-12-28
+## Unreleased
+
+### 🔧 Fixed
+
+- `analyze` deletes the user summary of an earlier run when the repository has no issues or pull requests, so an old table no longer passes for a current one. ([#106](https://github.com/Borda/pyRepoStats/pull/106))
+- On Windows, a failed save over a read-only cache no longer leaves a temporary file behind. ([#106](https://github.com/Borda/pyRepoStats/pull/106))
+
+## [v0.2.1] — 2026-12-29
 
 ### 🌱 Changed
 
@@ -14,7 +21,7 @@ All notable changes to this project are documented in this file.
 - The commit and the pull request of `publish-stats.yml` name the recorded ISO week, such as `docs: update repo stats 2026/52`. The action reports that week in a new output, `week`. ([#101](https://github.com/Borda/pyRepoStats/pull/101), [#104](https://github.com/Borda/pyRepoStats/pull/104))
 - The exported user summary includes people who only commented, not only those who opened an issue or pull request. ([#97](https://github.com/Borda/pyRepoStats/pull/97))
 - The user summary export sorts users with equal numbers by name. ([#103](https://github.com/Borda/pyRepoStats/pull/103))
-- The `simple_tickets` entries of the cache no longer hold `count_at`. In `comments_timeline`, `count_at` is now the posting date instead of the last edit. ([#97](https://github.com/Borda/pyRepoStats/pull/97))
+- The `simple_tickets` entries of the cache no longer hold `count_at`. In `comments_timeline`, `count_at` is now the posting date instead of the last edit, and `comment_idx` is new. Newly fetched comments carry their ID, and items that failed to load are marked with `fetch_failed`. ([#97](https://github.com/Borda/pyRepoStats/pull/97), [#98](https://github.com/Borda/pyRepoStats/pull/98), [#103](https://github.com/Borda/pyRepoStats/pull/103))
 - `scrape` waits for the hourly GitHub request limit only when it resets within 60 seconds. If the limit resets later and is reached while item details are fetched, the run ends and saves the finished items; during the first issue and pull request listing the run exits without saving new progress. Keep the `--output_path` folder between runs to continue. A very large repository may need several runs. ([#98](https://github.com/Borda/pyRepoStats/pull/98))
 - `publish-stats.yml` stops with an error when the update branch has an open pull request into another branch, because the run would mix the two histories. Set another `branch` for each branch you run on. ([#99](https://github.com/Borda/pyRepoStats/pull/99))
 

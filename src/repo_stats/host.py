@@ -192,20 +192,24 @@ class Host:
         """Check if particular date is in in range"""
         return is_in_time_period(dt, datetime_from=self.datetime_from, datetime_to=self.datetime_to)
 
-    def print_users_summary(self, columns: list[str]) -> str:
+    def print_users_summary(self, columns: list[str]) -> str | None:
         """Show user contribution overview and print table to terminal with selected `columns`.
+
+        Without tickets no table is written, and one that an earlier run saved is deleted.
 
         Args:
             columns: select columns to be shown in terminal
 
         Returns:
-            path to the exported table
+            path to the exported table, or None without tickets
         """
         logging.debug("Show users summary...")
         assert self.DATA_KEY_SIMPLE in self.data, "forgotten call `_convert_to_simple`"
 
+        csv_path = os.path.join(self.output_path, self.CSV_USERS_SUMMARY % (self.HOST_NAME, self.name))
         if not self.data.get(self.DATA_KEY_SIMPLE):
             logging.warning("No data to process/show.")
+            self._remove_outdated(csv_path)
             return None
 
         df_users = compute_users_summary(
@@ -231,7 +235,6 @@ class Host:
         # filter just some columns
         df_users = df_users[columns]
         df_users = df_users.sort_index().sort_values(columns[0], ascending=False, kind="stable")  # ties by name
-        csv_path = os.path.join(self.output_path, self.CSV_USERS_SUMMARY % (self.HOST_NAME, self.name))
         df_users.to_csv(csv_path)
         df_users.index = df_users.index.map(lambda u: self.USER_URL_TEMPLATE % {"user": u})
         print(
