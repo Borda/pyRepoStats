@@ -16,6 +16,8 @@ from repo_stats.metrics.sources import HttpStatusError, Requester
 GITHUB_WEB = "https://github.com"
 #: Waits in seconds before a failed page is requested again; GitHub answers fast paging with HTTP 429
 RETRY_WAITS = (10, 30, 60)
+#: Reason of an incomplete list after Ctrl+C
+STOPPED_BY_USER = "stopped by the user"
 #: Pause in seconds between two pages
 PAGE_PAUSE = 1
 #: Icons that mark the two numbers of a row; the CSS classes for the layout change too often to rely on
@@ -32,6 +34,8 @@ class Dependent:
     repository: str
     stars: int
     forks: int
+    #: who lists it
+    source: str = "GitHub"
 
 
 @dataclass(frozen=True)
@@ -198,11 +202,11 @@ def _check_next_url(url: str, dependent_type: str) -> str:
     return url
 
 
-def _request_page(requester: Requester, url: str) -> str:
+def request_page(requester: Requester, url: str, accept: str = "text/html") -> str:
     """Request one page, and again after a wait when the failure may be temporary."""
     for wait in (*RETRY_WAITS, None):
         try:
-            return requester.get(url, {"Accept": "text/html"}).decode("utf-8", errors="replace")
+            return requester.get(url, {"Accept": accept}).decode("utf-8", errors="replace")
         except MetricsError as error:
             is_final = isinstance(error, HttpStatusError) and error.code != 429 and error.code < 500
             if is_final or wait is None:
@@ -239,7 +243,7 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None)
             if number:
                 time.sleep(PAGE_PAUSE)
             visited.add(url)
-            page = parse_dependents(_request_page(requester, url))
+            page = parse_dependents(request_page(requester, url))
             found.update((dependent.repository, dependent) for dependent in page.dependents)
             entry_count += page.entry_count
             total = page.totals.get(dependent_type, total)
@@ -251,5 +255,5 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None)
     except (MetricsError, KeyboardInterrupt) as error:
         if not found:
             raise
-        raise IncompleteDependentsError(str(error) or "stopped by the user", list(found.values())) from error
+        raise IncompleteDependentsError(str(error) or STOPPED_BY_USER, list(found.values())) from error
     return DependentsList(list(found.values()), url is None, entry_count, total)

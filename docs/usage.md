@@ -59,7 +59,7 @@ Each combination of granularity and item type gets its own double chart: (a) the
 
 ## Dependents
 
-The `dependents` command lists the repositories that depend on a project, with their stars and forks. It prints a table, the most starred first, and saves a CSV. It needs no token and no `scrape`:
+The `dependents` command lists the repositories that depend on a project, with their stars and forks. It joins two lists, the dependents page of GitHub and the public index [ecosyste.ms](https://ecosyste.ms), prints a table, the most starred first, and saves a CSV. The `source` column says whether an entry comes from `GitHub`, `ecosyste.ms` or `both`. It needs no token and no `scrape`:
 
 ```bash
 mkdir -p ./stats
@@ -68,17 +68,19 @@ repostat dependents Borda/pyRepoStats --output_path ./stats
 
 - `--type package` lists the packages that depend on the project, by their repository, and `--type all` lists both, each in its own table and file.
 - `--min_stars 10` hides the smaller ones in the printed table, by default it shows all; the CSV always keeps all.
-- `--max_pages 30` reads only the first 30 pages of each type, by default all are read. A page holds up to 30 entries and takes a second or two, so a project with 30,000 dependents needs about half an hour. When you stop a run with Ctrl+C, or a later page cannot be read, the entries read so far are saved to a file that ends with `_partial.csv`. A run that is killed saves nothing.
+- `--max_pages 30` reads only the first 30 pages of each type and source, by default all are read. A GitHub page holds up to 30 entries and takes a second or two, so a project with 30,000 dependents needs about half an hour. When you stop a run with Ctrl+C, or a later page cannot be read, the entries read so far are saved to a file that ends with `_partial.csv`. A run that is killed saves nothing.
 
 What to know about the numbers:
 
 - GitHub does not sort the list by stars. When `--max_pages` ends the run early, the most starred ones may be missing. The run then says that GitHub lists more.
-- The totals on the GitHub page can be much higher than the number of entries that its pages list, and the run then prints a warning with both numbers. GitHub calls the totals approximate, and the command can only save the listed ones.
-- GitHub does not list repositories without a dependency graph. Since June 2025 the graph is [off by default in new public repositories](https://github.blog/changelog/2025-06-17-dependency-graph-now-defaults-to-off/), and GitHub turns it off in inactive ones, so many real dependents are missing.
+- The totals on the GitHub page can be much higher than the number of entries that its pages list, and the run then prints a warning with both numbers. GitHub calls the totals approximate, and the command can only save what one of the two sources lists.
+- GitHub does not list repositories without a dependency graph. Since June 2025 the graph is [off by default in new public repositories](https://github.blog/changelog/2025-06-17-dependency-graph-now-defaults-to-off/), and GitHub turns it off in inactive ones, so many real dependents are missing there. The second source fills a part of this gap.
+- ecosyste.ms finds the packages by the source repository that they state, and the run prints their names. Its entries can be older: some repositories are renamed or deleted by now, and stars and forks may be out of date. For an entry in both lists, the numbers of GitHub are saved.
+- The run sends the name of the project to ecosyste.ms. If it cannot be read, the run prints a warning and saves the list of GitHub alone. Its data is under the CC BY-SA 4.0 license, which asks you to name the source when you publish it.
 - A repository that publishes several dependent packages is saved once.
-- GitHub offers no API for this list. If a page cannot be read, also after three more attempts, or its layout has changed, the run ends with an error and the CSV of an earlier complete run stays. When there are no dependents, that CSV is deleted.
-- When a repository publishes several packages, only the dependents of the one that GitHub shows first are read.
-- Packages that GitHub lists without a link to a repository, under the user `ghost`, are left out.
+- GitHub offers no API for its list. If a GitHub page cannot be read, also after three more attempts, or its layout has changed, the run ends with an error and the CSV of an earlier complete run stays. When there are no dependents, that CSV is deleted.
+- When a repository publishes several packages, GitHub shows only the dependents of the first one; ecosyste.ms adds those of the others.
+- Packages without a link to a repository on GitHub are left out; GitHub lists them under the user `ghost`.
 - The `robots.txt` of GitHub asks crawlers to stay away from these pages, so run the command rarely, and set `--max_pages` for a project with many dependents.
 
 ## Figure format
