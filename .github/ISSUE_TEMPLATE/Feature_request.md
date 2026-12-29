@@ -13,6 +13,10 @@ labels: enhancement
 
 <!-- A clear and concise description of what you want to happen. -->
 
+### Alternatives
+
+<!-- Other solutions or workarounds you considered (optional). -->
+
 ### Additional context
 
 <!-- Any other context or examples (optional). -->

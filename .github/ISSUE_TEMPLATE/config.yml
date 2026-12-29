@@ -6,3 +6,6 @@ contact_links:
   - name: Share an idea or show your results
     url: https://github.com/Borda/pyRepoStats/discussions
     about: Open-ended ideas, feedback and "show and tell" also live in Discussions.
+  - name: Report a security problem
+    url: https://github.com/Borda/pyRepoStats/blob/main/.github/SECURITY.md
+    about: Please report vulnerabilities privately, never in a public issue.
