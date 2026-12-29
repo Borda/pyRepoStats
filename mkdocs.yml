@@ -29,11 +29,8 @@ markdown_extensions:
   - toc:
       permalink: true
   - pymdownx.superfences
-  - pymdownx.snippets:
-      base_path: !relative $config_dir # include paths resolve from this file, whatever the working directory
-      check_paths: true
 
-# the edit button of the contributing page points at the file it includes
+# fills the contributing page from .github/CONTRIBUTING.md and points its edit button there
 hooks:
   - docs_hooks.py
 
