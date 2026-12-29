@@ -68,13 +68,14 @@ repostat dependents Borda/pyRepoStats --output_path ./stats
 
 - `--type package` lists the packages that depend on the project, by their repository, and `--type all` lists both, each in its own table and file.
 - `--min_stars 10` hides the smaller ones in the printed table, by default it shows all; the CSV always keeps all.
-- `--max_pages 30` reads only the first 30 pages of each type, by default all are read. A page holds up to 30 entries and takes a second or two, so a project with 30,000 dependents needs about half an hour. The CSV is written at the end: a run that is stopped or fails saves nothing.
+- `--max_pages 30` reads only the first 30 pages of each type, by default all are read. A page holds up to 30 entries and takes a second or two, so a project with 30,000 dependents needs about half an hour. When you stop a run with Ctrl+C, or a later page cannot be read, the entries read so far are saved to a file that ends with `_partial.csv`. A run that is killed saves nothing.
 
 What to know about the numbers:
 
 - GitHub does not sort the list by stars. When `--max_pages` ends the run early, the most starred ones may be missing. The run then says that GitHub lists more.
-- The total in the header of the GitHub page can be much higher than the number of repositories that its pages list. The command saves the listed ones.
-- GitHub offers no API for this list. If a page cannot be read, also after three more attempts, or its layout has changed, the run ends with an error and the CSV of an earlier run stays. When there are no dependents, that CSV is deleted.
+- The totals in the header of the GitHub page can be much higher than the number of entries that its pages list; GitHub calls them approximate. The command saves the listed ones. Public repositories without a dependency graph are not among them.
+- A repository that publishes several dependent packages is saved once.
+- GitHub offers no API for this list. If a page cannot be read, also after three more attempts, or its layout has changed, the run ends with an error and the CSV of an earlier complete run stays. When there are no dependents, that CSV is deleted.
 - When a repository publishes several packages, only the dependents of the one that GitHub shows first are read.
 - Packages that GitHub lists without a link to a repository, under the user `ghost`, are left out.
 - The `robots.txt` of GitHub asks crawlers to stay away from these pages, so run the command rarely, and set `--max_pages` for a project with many dependents.

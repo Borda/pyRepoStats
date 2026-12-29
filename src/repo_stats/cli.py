@@ -11,8 +11,9 @@ import pandas as pd
 from jsonargparse.typing import NonNegativeInt, PositiveInt, SecretStr
 
 from repo_stats.hosts import GitHub
+from repo_stats.hosts.dependents import IncompleteDependentsError
 from repo_stats.metrics.common import MetricsError
-from repo_stats.report import print_users_summary, show_dependents, show_user_comments
+from repo_stats.report import print_users_summary, save_partial_dependents, show_dependents, show_user_comments
 from repo_stats.stats import DATETIME_FREQ
 
 PATH_ROOT = os.path.dirname(os.path.dirname(__file__))
@@ -147,6 +148,11 @@ def dependents(
     for name in ["repository", "package"] if type == "all" else [type]:
         try:
             found, is_complete = host.fetch_dependents(name, max_pages=max_pages)
+        except IncompleteDependentsError as error:
+            path = save_partial_dependents(host, name, error.found)
+            raise SystemExit(
+                f"Reading the {name} dependents ended early, the {len(error.found)} read so far are in {path}: {error}"
+            ) from error
         except MetricsError as error:
             raise SystemExit(f"Reading the {name} dependents failed, no table of them was saved: {error}") from error
         show_dependents(host, name, found, min_stars=min_stars)

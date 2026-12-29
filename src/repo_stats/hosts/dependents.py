@@ -32,6 +32,15 @@ class Dependent:
     forks: int
 
 
+class IncompleteDependentsError(MetricsError):
+    """The reading stopped after some pages; `found` holds the dependents from them."""
+
+    def __init__(self, reason: str, found: list[Dependent]) -> None:
+        """Keep what was read next to the reason."""
+        super().__init__(reason)
+        self.found = found
+
+
 class _PageParser(HTMLParser):
     """Collect the rows of one dependents page and the link to the next page."""
 
@@ -183,7 +192,8 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None)
         the listed repositories without repetition, and whether the list was read to its end
 
     Raises:
-        MetricsError: If a page cannot be read.
+        MetricsError: If the first page cannot be read.
+        IncompleteDependentsError: If a later page cannot be read, or the user stops the run.
     """
     first_url = f"{GITHUB_WEB}/{check_repository(repo_name)}/network/dependents?dependent_type={dependent_type.upper()}"
     requester = Requester()
@@ -191,15 +201,20 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None)
     url: str | None = first_url
     visited = set()
     pages = count() if max_pages is None else range(max_pages)
-    for number in tqdm(pages, desc=f"Fetching {dependent_type} dependents", unit="page"):
-        if number:
-            time.sleep(PAGE_PAUSE)
-        visited.add(url)
-        dependents, link = parse_dependents(_request_page(requester, url))
-        found.update((dependent.repository, dependent) for dependent in dependents)
-        url = _check_next_url(urljoin(first_url, link), dependent_type) if link else None
-        if not url:
-            break
-        if url in visited:
-            raise MetricsError("the GitHub dependents pages link in a circle")
+    try:
+        for number in tqdm(pages, desc=f"Fetching {dependent_type} dependents", unit="page"):
+            if number:
+                time.sleep(PAGE_PAUSE)
+            visited.add(url)
+            dependents, link = parse_dependents(_request_page(requester, url))
+            found.update((dependent.repository, dependent) for dependent in dependents)
+            url = _check_next_url(urljoin(first_url, link), dependent_type) if link else None
+            if not url:
+                break
+            if url in visited:
+                raise MetricsError("the GitHub dependents pages link in a circle")
+    except (MetricsError, KeyboardInterrupt) as error:
+        if not found:
+            raise
+        raise IncompleteDependentsError(str(error) or "stopped by the user", list(found.values())) from error
     return list(found.values()), url is None

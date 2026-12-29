@@ -70,6 +70,24 @@ def test_list_cut_by_page_limit_is_reported(get, page, is_cut, tmp_path, caplog)
 
 
 @pytest.mark.parametrize(
+    ("stop", "reason"),
+    [
+        pytest.param([KeyboardInterrupt()], "stopped by the user", id="ctrl-c"),
+        pytest.param([HttpStatusError(429, "page")] * 4, "HTTP 429", id="request-limit"),
+    ],
+)
+@mock.patch("repo_stats.hosts.dependents.time.sleep", autospec=True)
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_run_ended_early_saves_pages_read_so_far(get, sleep, stop, reason, tmp_path):
+    """What was read is kept in its own file, which cannot pass for a complete list."""
+    get.side_effect = [PAGE.encode(), *stop]
+    with pytest.raises(SystemExit, match=f"2 read so far are in .*{reason}"):
+        dependents("o/r", output_path=str(tmp_path), type="package")
+    assert _saved(tmp_path, "package_partial")["repository"] == ["big/app", "small/tool"]
+    assert not (tmp_path / "github_o-r_dependents_package.csv").exists()
+
+
+@pytest.mark.parametrize(
     "page",
     [pytest.param(EMPTY_PAGE, id="no-dependents"), pytest.param(NO_REPOSITORY_PAGE, id="only-without-repository")],
 )

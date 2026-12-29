@@ -149,6 +149,31 @@ def show_user_comments(
     return csv_path, fig_path
 
 
+def _save_dependents(csv_path: str, dependents: list[Dependent]) -> pd.DataFrame:
+    """Write the table of dependents, the most starred first."""
+    df_dependents = pd.DataFrame(dependents).set_index("repository")
+    df_dependents = df_dependents.sort_index().sort_values("stars", ascending=False, kind="stable")  # ties by name
+    df_dependents.to_csv(csv_path)
+    return df_dependents
+
+
+def save_partial_dependents(host: Host, dependent_type: str, dependents: list[Dependent]) -> str:
+    """Export what a stopped run has read, under its own name, so that the table of a complete run stays.
+
+    Args:
+        host: host of the repository they depend on
+        dependent_type: `repository` or `package`
+        dependents: repositories read so far
+
+    Returns:
+        path to the exported table
+    """
+    csv_name = CSV_DEPENDENTS % (host.HOST_NAME, host.name, f"{dependent_type}_partial")
+    csv_path = os.path.join(host.output_path, csv_name)
+    _save_dependents(csv_path, dependents)
+    return csv_path
+
+
 def show_dependents(host: Host, dependent_type: str, dependents: list[Dependent], min_stars: int = 0) -> str | None:
     """Export the dependents of one type, the most starred first, and print those with enough stars.
 
@@ -169,9 +194,7 @@ def show_dependents(host: Host, dependent_type: str, dependents: list[Dependent]
         _remove_outdated(csv_path)
         return None
 
-    df_dependents = pd.DataFrame(dependents).set_index("repository")
-    df_dependents = df_dependents.sort_index().sort_values("stars", ascending=False, kind="stable")  # ties by name
-    df_dependents.to_csv(csv_path)
+    df_dependents = _save_dependents(csv_path, dependents)
     logging.info("Saved %s %s dependents to: %s", len(df_dependents), dependent_type, csv_path)
     df_shown = df_dependents[df_dependents["stars"] >= min_stars]
     print(
