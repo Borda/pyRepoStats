@@ -27,21 +27,9 @@ def _cache(folder: Path) -> dict:
     return json.loads((folder / "dump-github_o-r.json").read_text(encoding="utf-8"))
 
 
-@pytest.fixture(autouse=True)
-def sleep():
-    """Skip the pauses between requests."""
-    with mock.patch("repo_stats.hosts.dependents.time.sleep", autospec=True) as sleep:
-        yield sleep
-
-
-@pytest.fixture
-def get():
-    """Replace the request of one page."""
-    with mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True) as get:
-        yield get
-
-
-def test_fetch_follows_pages_and_stores_each_repository_once(tmp_path, get):
+@mock.patch("repo_stats.hosts.dependents.time.sleep", autospec=True)
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_fetch_follows_pages_and_stores_each_repository_once(get, sleep, tmp_path):
     """All pages end up in the cache, with exact numbers and without the package that has no repository."""
     get.side_effect = [PAGE.encode(), LAST_PAGE.encode()]
     fetch_repo_dependents("o/r", output_path=str(tmp_path), dependent_type="package")
@@ -57,7 +45,8 @@ def test_fetch_follows_pages_and_stores_each_repository_once(tmp_path, get):
     ]
 
 
-def test_page_limit_marks_list_as_incomplete(tmp_path, get, caplog):
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_page_limit_marks_list_as_incomplete(get, tmp_path, caplog):
     """A list cut by the page limit is never presented as the whole one."""
     get.return_value = PAGE.encode()
     fetch_repo_dependents("o/r", output_path=str(tmp_path), max_pages=1)
@@ -74,7 +63,8 @@ def test_page_limit_marks_list_as_incomplete(tmp_path, get, caplog):
     "page",
     [pytest.param(EMPTY_PAGE, id="no-dependents"), pytest.param(NO_REPOSITORY_PAGE, id="only-without-repository")],
 )
-def test_list_without_repositories_is_complete_and_empty(tmp_path, get, page):
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_list_without_repositories_is_complete_and_empty(get, tmp_path, page):
     """A project without dependents gets an empty list, and its outdated table goes away."""
     outdated = tmp_path / "github_o-r_dependents_repository.csv"
     outdated.touch()
@@ -88,7 +78,9 @@ def test_list_without_repositories_is_complete_and_empty(tmp_path, get, page):
 
 
 @pytest.mark.parametrize("error", [HttpStatusError(429, "page"), HttpStatusError(502, "page"), MetricsError("timeout")])
-def test_temporary_failure_is_tried_again_after_a_wait(tmp_path, get, sleep, error):
+@mock.patch("repo_stats.hosts.dependents.time.sleep", autospec=True)
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_temporary_failure_is_tried_again_after_wait(get, sleep, tmp_path, error):
     """A request limit, a server error or a lost connection costs a wait, not the run."""
     get.side_effect = [error, LAST_PAGE.encode()]
     fetch_repo_dependents("o/r", output_path=str(tmp_path))
@@ -108,7 +100,9 @@ def test_temporary_failure_is_tried_again_after_a_wait(tmp_path, get, sleep, err
         pytest.param([PAGE.replace("//github.com/o/r", "//example.com").encode()], 1, "another site", id="other-site"),
     ],
 )
-def test_failed_fetch_keeps_previous_list(tmp_path, get, pages, requests, reason):
+@mock.patch("repo_stats.hosts.dependents.time.sleep", autospec=True)
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_failed_fetch_keeps_previous_list(get, sleep, tmp_path, pages, requests, reason):
     """An unreadable page ends the run with its reason; no partial or empty list replaces the stored one."""
     get.return_value = LAST_PAGE.encode()
     fetch_repo_dependents("o/r", output_path=str(tmp_path))
@@ -122,7 +116,8 @@ def test_failed_fetch_keeps_previous_list(tmp_path, get, pages, requests, reason
     assert _cache(tmp_path) == before
 
 
-def test_fetch_keeps_scraped_data_and_its_date(tmp_path, get):
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_fetch_keeps_scraped_data_and_date(get, tmp_path):
     """Issues and pull requests stay in the cache with the date and version of their own scrape."""
     cache = tmp_path / "dump-github_o-r.json"
     shutil.copy(FIXTURES / "dump-github_Borda-pyRepoStats.json", cache)
@@ -136,7 +131,8 @@ def test_fetch_keeps_scraped_data_and_its_date(tmp_path, get):
 
 @mock.patch.object(GitHub, "_fetch_info", autospec=True, return_value=[])
 @mock.patch.object(GitHub, "_fetch_overview", autospec=True, return_value=[])
-def test_scrape_keeps_dependents(overview, info, tmp_path, get):
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_scrape_keeps_dependents(get, overview, info, tmp_path):
     """A later scrape does not drop the fetched dependents."""
     get.return_value = LAST_PAGE.encode()
     fetch_repo_dependents("o/r", output_path=str(tmp_path))
@@ -145,7 +141,8 @@ def test_scrape_keeps_dependents(overview, info, tmp_path, get):
     assert _cache(tmp_path)["dependents"] == before
 
 
-def test_report_needs_no_scrape_and_filters_only_the_printed_table(tmp_path, get, capsys):
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_report_needs_no_scrape_and_filters_only_printed_table(get, tmp_path, capsys):
     """The table shows the most starred first and hides small ones, while the CSV keeps all of them."""
     get.return_value = LAST_PAGE.encode()
     fetch_repo_dependents("o/r", output_path=str(tmp_path), dependent_type="all")
@@ -166,7 +163,8 @@ def test_report_needs_no_scrape_and_filters_only_the_printed_table(tmp_path, get
         pytest.param({"dependents": "repository", "users_summary": ["all opened"]}, "scrape o/r", id="no-tickets"),
     ],
 )
-def test_report_names_the_command_for_missing_data(tmp_path, get, options, command):
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_report_names_command_for_missing_data(get, tmp_path, options, command):
     """Data that was never fetched ends the run with the command that fetches it."""
     get.return_value = LAST_PAGE.encode()
     fetch_repo_dependents("o/r", output_path=str(tmp_path))
