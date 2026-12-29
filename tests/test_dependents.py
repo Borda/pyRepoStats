@@ -8,7 +8,7 @@ from unittest import mock
 import pandas as pd
 import pytest
 
-from repo_stats.cli import analyze, fetch_repo_dependents
+from repo_stats.cli import analyze, dependents
 from repo_stats.hosts import GitHub
 from repo_stats.metrics.common import MetricsError
 from repo_stats.metrics.sources import HttpStatusError
@@ -32,7 +32,7 @@ def _cache(folder: Path) -> dict:
 def test_fetch_follows_pages_and_stores_each_repository_once(get, sleep, tmp_path):
     """All pages end up in the cache, with exact numbers and without the package that has no repository."""
     get.side_effect = [PAGE.encode(), LAST_PAGE.encode()]
-    fetch_repo_dependents("o/r", output_path=str(tmp_path), dependent_type="package")
+    dependents("o/r", output_path=str(tmp_path), dependent_type="package")
 
     urls = [call.args[1] for call in get.call_args_list]
     assert urls == ["https://github.com/o/r/network/dependents?dependent_type=PACKAGE", NEXT_LINK]
@@ -49,7 +49,7 @@ def test_fetch_follows_pages_and_stores_each_repository_once(get, sleep, tmp_pat
 def test_page_limit_marks_list_as_incomplete(get, tmp_path, caplog):
     """A list cut by the page limit is never presented as the whole one."""
     get.return_value = PAGE.encode()
-    fetch_repo_dependents("o/r", output_path=str(tmp_path), max_pages=1)
+    dependents("o/r", output_path=str(tmp_path), max_pages=1)
     assert get.call_count == 1
     assert "--max_pages" in caplog.text
     assert _cache(tmp_path)["dependents"]["repository"]["is_complete"] is False
@@ -69,7 +69,7 @@ def test_list_without_repositories_is_complete_and_empty(get, tmp_path, page):
     outdated = tmp_path / "github_o-r_dependents_repository.csv"
     outdated.touch()
     get.return_value = page.encode()
-    fetch_repo_dependents("o/r", output_path=str(tmp_path))
+    dependents("o/r", output_path=str(tmp_path))
     stored = _cache(tmp_path)["dependents"]["repository"]
     assert (stored["items"], stored["is_complete"]) == ([], True)
 
@@ -83,7 +83,7 @@ def test_list_without_repositories_is_complete_and_empty(get, tmp_path, page):
 def test_temporary_failure_is_tried_again_after_wait(get, sleep, tmp_path, error):
     """A request limit, a server error or a lost connection costs a wait, not the run."""
     get.side_effect = [error, LAST_PAGE.encode()]
-    fetch_repo_dependents("o/r", output_path=str(tmp_path))
+    dependents("o/r", output_path=str(tmp_path))
     sleep.assert_called_once_with(10)
     assert len(_cache(tmp_path)["dependents"]["repository"]["items"]) == 2
 
@@ -105,13 +105,13 @@ def test_temporary_failure_is_tried_again_after_wait(get, sleep, tmp_path, error
 def test_failed_fetch_keeps_previous_list(get, sleep, tmp_path, pages, requests, reason):
     """An unreadable page ends the run with its reason; no partial or empty list replaces the stored one."""
     get.return_value = LAST_PAGE.encode()
-    fetch_repo_dependents("o/r", output_path=str(tmp_path))
+    dependents("o/r", output_path=str(tmp_path))
     before = _cache(tmp_path)
 
     get.reset_mock()
     get.side_effect = pages
     with pytest.raises(SystemExit, match=reason):
-        fetch_repo_dependents("o/r", output_path=str(tmp_path))
+        dependents("o/r", output_path=str(tmp_path))
     assert get.call_count == requests
     assert _cache(tmp_path) == before
 
@@ -123,7 +123,7 @@ def test_fetch_keeps_scraped_data_and_date(get, tmp_path):
     shutil.copy(FIXTURES / "dump-github_Borda-pyRepoStats.json", cache)
     before = _cache(tmp_path)
     get.return_value = LAST_PAGE.encode()
-    fetch_repo_dependents("o/r", output_path=str(tmp_path))
+    dependents("o/r", output_path=str(tmp_path))
     after = _cache(tmp_path)
     assert after["raw_tickets"] == before["raw_tickets"]
     assert (after["version"], after["updated_at"]) == (before["version"], before["updated_at"])
@@ -135,7 +135,7 @@ def test_fetch_keeps_scraped_data_and_date(get, tmp_path):
 def test_scrape_keeps_dependents(get, overview, info, tmp_path):
     """A later scrape does not drop the fetched dependents."""
     get.return_value = LAST_PAGE.encode()
-    fetch_repo_dependents("o/r", output_path=str(tmp_path))
+    dependents("o/r", output_path=str(tmp_path))
     before = _cache(tmp_path)["dependents"]
     GitHub("o/r", output_path=str(tmp_path), resolve_auth=False).fetch_data()
     assert _cache(tmp_path)["dependents"] == before
@@ -145,7 +145,7 @@ def test_scrape_keeps_dependents(get, overview, info, tmp_path):
 def test_report_needs_no_scrape_and_filters_only_printed_table(get, tmp_path, capsys):
     """The table shows the most starred first and hides small ones, while the CSV keeps all of them."""
     get.return_value = LAST_PAGE.encode()
-    fetch_repo_dependents("o/r", output_path=str(tmp_path), dependent_type="all")
+    dependents("o/r", output_path=str(tmp_path), dependent_type="all")
     analyze("o/r", output_path=str(tmp_path), dependents="all", min_stars=10)
 
     printed = capsys.readouterr().out
@@ -159,7 +159,7 @@ def test_report_needs_no_scrape_and_filters_only_printed_table(get, tmp_path, ca
 @pytest.mark.parametrize(
     ("options", "command"),
     [
-        pytest.param({"dependents": "all"}, "fetch_repo_dependents o/r --dependent_type all", id="other-type-missing"),
+        pytest.param({"dependents": "all"}, "dependents o/r --dependent_type all", id="other-type-missing"),
         pytest.param({"dependents": "repository", "users_summary": ["all opened"]}, "scrape o/r", id="no-tickets"),
     ],
 )
@@ -167,6 +167,6 @@ def test_report_needs_no_scrape_and_filters_only_printed_table(get, tmp_path, ca
 def test_report_names_command_for_missing_data(get, tmp_path, options, command):
     """Data that was never fetched ends the run with the command that fetches it."""
     get.return_value = LAST_PAGE.encode()
-    fetch_repo_dependents("o/r", output_path=str(tmp_path))
+    dependents("o/r", output_path=str(tmp_path))
     with pytest.raises(SystemExit, match=command):
         analyze("o/r", output_path=str(tmp_path), **options)

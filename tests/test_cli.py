@@ -58,7 +58,7 @@ def test_importing_cli_keeps_caller_display_setting():
         ("--help", "Scrape repository data from GitHub."),
         ("--help", "Analyze repository data."),
         ("analyze --help", "Define beginning time period."),
-        ("fetch_repo_dependents --help", "Number of pages to read at most for each type"),
+        ("dependents --help", "Number of pages to read at most for each type"),
     ],
 )
 def test_help_describes_commands_and_options(cli_args, description, capsys):
@@ -155,7 +155,7 @@ def test_dependents_command_passes_options(github, tmp_path):
     host = github.return_value
     host.DATA_KEY_DEPENDENTS = "dependents"
     host.data = {"dependents": dict.fromkeys(("repository", "package"), {"items": [], "is_complete": True})}
-    run_cli(f"fetch_repo_dependents o/r --output_path {tmp_path} --dependent_type all --max_pages 2")
+    run_cli(f"dependents o/r --output_path {tmp_path} --dependent_type all --max_pages 2")
     assert github.call_args.kwargs["resolve_auth"] is False
     assert host.fetch_dependents.call_args_list == [
         mock.call("repository", max_pages=2),

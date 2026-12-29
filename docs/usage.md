@@ -6,7 +6,7 @@ Use `--help` to see every option of each command:
 repostat --help
 repostat scrape --help
 repostat analyze --help
-repostat fetch_repo_dependents --help
+repostat dependents --help
 ```
 
 ## User summary table
@@ -59,10 +59,10 @@ Each combination of granularity and item type gets its own double chart: (a) the
 
 ## Dependents
 
-`fetch_repo_dependents` reads which repositories depend on a project, with their stars and forks, from the dependents pages of GitHub. It needs no token and stores the list in the cache. `--dependent_type` is `repository` (default), `package` or `all`:
+The `dependents` command reads which repositories depend on a project, with their stars and forks, from the dependents pages of GitHub. It needs no token and stores the list in the cache. `--dependent_type` is `repository` (default), `package` or `all`:
 
 ```bash
-repostat fetch_repo_dependents Borda/pyRepoStats --output_path ./stats --dependent_type all
+repostat dependents Borda/pyRepoStats --output_path ./stats --dependent_type all
 ```
 
 `--dependents` of `analyze` takes the same types. It prints a table, the most starred first, and saves a CSV. `--min_stars` hides the smaller ones in the printed table, the CSV keeps all. No `scrape` is needed before a report of the dependents alone:

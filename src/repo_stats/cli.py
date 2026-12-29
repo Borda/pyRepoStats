@@ -87,7 +87,7 @@ def analyze(
         date_from: Define beginning time period.
         date_to: Define ending time period.
         figure_format: File format of saved figures - pdf, png, svg, ...
-        dependents: Show what depends on the repository, as fetched before with `fetch_repo_dependents`.
+        dependents: Show what depends on the repository, as fetched before with the `dependents` command.
         min_stars: Hide dependents with fewer stars in the printed table.
 
     """
@@ -116,7 +116,7 @@ def analyze(
     dependent_types = _dependent_types(dependents) if dependents else []
     if any(name not in host.data.get(host.DATA_KEY_DEPENDENTS, {}) for name in dependent_types):
         raise SystemExit(
-            f"No dependents in the cache. Run 'repostat fetch_repo_dependents {github_repo} --dependent_type"
+            f"No dependents in the cache. Run 'repostat dependents {github_repo} --dependent_type"
             f" {dependents}' with the same --output_path."
         )
 
@@ -150,7 +150,7 @@ def analyze(
         plt.show()
 
 
-def fetch_repo_dependents(
+def dependents(
     github_repo: str,
     output_path: str = PATH_ROOT,
     dependent_type: DependentType = "repository",
