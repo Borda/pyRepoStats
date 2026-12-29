@@ -22,6 +22,8 @@ from repo_stats.metrics.sources import Requester
 INDEX_NAME = "ecosyste.ms"
 PACKAGES_API = "https://packages.ecosyste.ms/api/v1"
 REPOSITORIES_API = "https://repos.ecosyste.ms/api/v1"
+#: Waits in seconds before a failed page is requested again, short because the run can do without the index
+_RETRY_WAITS = (10, 30)
 #: entries per page, so that a page stays below the size limit of a response; the lookup asks for short records
 _LOOKUP_SIZE = 1000
 _PACKAGES_SIZE = 100
@@ -35,7 +37,7 @@ def _read_list(requester: Requester, url: str, page_size: int, max_pages: int | 
     for number in tqdm(pages, desc=f"Fetching from {INDEX_NAME}", unit="page"):
         page_url = f"{url}?{urlencode({**query, 'per_page': page_size, 'page': number})}"
         try:
-            page = json.loads(request_page(requester, page_url, accept="application/json"))
+            page = json.loads(request_page(requester, page_url, accept="application/json", waits=_RETRY_WAITS))
         except ValueError as error:
             raise MetricsError(f"invalid JSON from {url}") from error
         if not isinstance(page, list) or (page and page == previous):

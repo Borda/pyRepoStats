@@ -15,11 +15,11 @@ from repo_stats.metrics.sources import HttpStatusError, Requester
 
 GITHUB_WEB = "https://github.com"
 #: Waits in seconds before a failed page is requested again; GitHub answers fast paging with HTTP 429
-RETRY_WAITS = (10, 30, 60)
+RETRY_WAITS = (10, 30, 60, 120, 240)
 #: Reason of an incomplete list after Ctrl+C
 STOPPED_BY_USER = "stopped by the user"
 #: Pause in seconds between two pages
-PAGE_PAUSE = 1
+PAGE_PAUSE = 2
 #: Icons that mark the two numbers of a row; the CSS classes for the layout change too often to rely on
 _NUMBER_ICONS = {"octicon-star": "stars", "octicon-repo-forked": "forks"}
 _NUMBER = re.compile(r"[0-9]{1,3}(,[0-9]{3})*|[0-9]+")
@@ -202,9 +202,11 @@ def _check_next_url(url: str, dependent_type: str) -> str:
     return url
 
 
-def request_page(requester: Requester, url: str, accept: str = "text/html") -> str:
+def request_page(
+    requester: Requester, url: str, accept: str = "text/html", waits: tuple[int, ...] = RETRY_WAITS
+) -> str:
     """Request one page, and again after a wait when the failure may be temporary."""
-    for wait in (*RETRY_WAITS, None):
+    for wait in (*waits, None):
         try:
             return requester.get(url, {"Accept": accept}).decode("utf-8", errors="replace")
         except MetricsError as error:

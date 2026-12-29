@@ -103,7 +103,7 @@ def test_total_above_saved_list_is_reported(get, total, warning, tmp_path, caplo
     ("stop", "reason"),
     [
         pytest.param([KeyboardInterrupt()], "stopped by the user", id="ctrl-c"),
-        pytest.param([HttpStatusError(429, "page")] * 4, "HTTP 429", id="request-limit"),
+        pytest.param([HttpStatusError(429, "page")] * 6, "HTTP 429", id="request-limit"),
     ],
 )
 @mock.patch("repo_stats.hosts.dependents.time.sleep", autospec=True)
@@ -150,7 +150,7 @@ def test_temporary_failure_is_tried_again_after_wait(get, sleep, error, tmp_path
     ("pages", "requests", "reason"),
     [
         pytest.param([HttpStatusError(404, "page")], 1, "HTTP 404", id="missing-repository"),
-        pytest.param([PAGE, *[HttpStatusError(429, "page")] * 4], 5, "HTTP 429", id="limit-on-later-page"),
+        pytest.param([PAGE, *[HttpStatusError(429, "page")] * 6], 7, "HTTP 429", id="limit-on-later-page"),
         pytest.param(["<html>Sign in</html>"], 1, "unknown layout", id="other-page"),
         pytest.param(['<h2 class="blankslate-heading">Error</h2>'], 1, "unknown layout", id="error-page"),
         pytest.param([PAGE.replace("dg-repo-pkg-", "", 1)], 1, "unknown layout", id="one-unknown-row"),
