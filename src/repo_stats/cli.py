@@ -132,7 +132,7 @@ def dependents(
     type: Literal["repository", "package", "all"] = "repository",
     min_stars: NonNegativeInt = 0,
     max_pages: PositiveInt = 30,
-):
+) -> None:
     """List what depends on a repository, with stars and forks, from its public GitHub page.
 
     Args:
