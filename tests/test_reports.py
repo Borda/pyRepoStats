@@ -58,6 +58,21 @@ def test_exported_summary_sorts_ties_by_name(tmp_path):
     assert list(pd.read_csv(csv_path, index_col="user").index) == ["zoe", "amy", "bob"]
 
 
+def test_rerun_without_tickets_removes_outdated_summary(tmp_path, caplog):
+    """A run without tickets deletes the summary of an earlier run, and no other file."""
+    host = GitHub("o/r", output_path=str(tmp_path), resolve_auth=False)
+    host.data[host.DATA_KEY_SIMPLE] = [{"type": "issue", "state": "open", "author": "amy", "commenters": []}]
+    csv_path = host.print_users_summary(["opened issues"])
+    other = tmp_path / "github_o-other_users-summary.csv"
+    other.touch()
+
+    host.data[host.DATA_KEY_SIMPLE] = []
+    assert host.print_users_summary(["opened issues"]) is None
+
+    assert list(tmp_path.iterdir()) == [other]
+    assert csv_path in caplog.text
+
+
 @pytest.fixture
 def issue_comments(tmp_path):
     """Provide one issue comment below the default chart threshold."""
