@@ -153,9 +153,10 @@ def test_offline_analysis_does_not_read_gh_credentials(run, which_mock, temp_out
 def test_dependents_command_passes_options(github, tmp_path):
     """The command line reaches the host with both types and the page limit, and asks for no token."""
     host = github.return_value
-    host.DATA_KEY_DEPENDENTS = "dependents"
-    host.data = {"dependents": dict.fromkeys(("repository", "package"), {"items": [], "is_complete": True})}
-    run_cli(f"dependents o/r --output_path {tmp_path} --dependent_type all --max_pages 2")
+    host.configure_mock(HOST_NAME="github", output_path=str(tmp_path), repo_name="o/r")
+    host.name = "o-r"
+    host.fetch_dependents.return_value = ([], True)
+    run_cli(f"dependents o/r --output_path {tmp_path} --type all --max_pages 2")
     assert github.call_args.kwargs["resolve_auth"] is False
     assert host.fetch_dependents.call_args_list == [
         mock.call("repository", max_pages=2),

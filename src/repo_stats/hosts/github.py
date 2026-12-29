@@ -169,7 +169,7 @@ see https://developer.github.com/v3/#rate-limiting
 
         return items
 
-    def _fetch_dependents(self, dependent_type: str, max_pages: int) -> tuple[list[Dependent], bool]:
+    def fetch_dependents(self, dependent_type: str, max_pages: int) -> tuple[list[Dependent], bool]:
         """Read the public dependents pages, which need no token."""
         return fetch_dependents(self.repo_name, dependent_type, max_pages)
 

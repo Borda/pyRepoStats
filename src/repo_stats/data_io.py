@@ -69,7 +69,7 @@ def load_data(path_dir: str, repo_name: str, host: str = "") -> dict:
     return data
 
 
-def save_data(data: dict, path_dir: str, repo_name: str, host: str = "", keep_stamps: bool = False) -> str:
+def save_data(data: dict, path_dir: str, repo_name: str, host: str = "") -> str:
     """Replace the cache only after writing a complete JSON dump.
 
     Args:
@@ -77,8 +77,6 @@ def save_data(data: dict, path_dir: str, repo_name: str, host: str = "", keep_st
         path_dir: folder for saving data
         repo_name: repository name, it shall be uniques for given provider
         host: host or Git server provider
-        keep_stamps: keep the version and date that `data` already has, because its issues and pull requests are
-            not newer than before
 
     Returns:
         path to the saved file
@@ -87,9 +85,14 @@ def save_data(data: dict, path_dir: str, repo_name: str, host: str = "", keep_st
     cache_path = os.path.join(path_dir, _make_json_name(repo_name, host))
     logging.info(f"Saving data to: {cache_path}")
 
-    if not keep_stamps or "version" not in data:
-        data.update(version=__version__, updated_at=str(datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")))
-    data.update({"host-name": host, "repo-name": repo_name})
+    data.update(
+        {
+            "version": __version__,
+            "updated_at": str(datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")),
+            "host-name": host,
+            "repo-name": repo_name,
+        }
+    )
 
     # same folder, so that the replacement stays on one file system; a plain `open` keeps the usual file permissions
     target = Path(cache_path).resolve()  # a linked cache stays a link

@@ -1,10 +1,11 @@
 """Reader of the GitHub dependents pages, the only place that lists who depends on a project (there is no API)."""
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import urljoin
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from tqdm import tqdm
 
@@ -18,6 +19,7 @@ RETRY_WAITS = (10, 30, 60)
 PAGE_PAUSE = 1
 #: Icons that mark the two numbers of a row; the CSS classes for the layout change too often to rely on
 _NUMBER_ICONS = {"octicon-star": "stars", "octicon-repo-forked": "forks"}
+_NUMBER = re.compile(r"[0-9]{1,3}(,[0-9]{3})*|[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -37,10 +39,15 @@ class _PageParser(HTMLParser):
         super().__init__()
         self.rows: list[dict[str, str]] = []
         self.next_url: str | None = None
-        #: a package without a repository, shown for the user `ghost`; its row has no link and no numbers
-        self.has_ghost = False
-        self.has_pagination = False
+        #: all rows of the list, to notice one that was not understood
+        self.row_count = 0
+        #: packages without a repository, shown for the user `ghost`; their rows have no link and no numbers
+        self.ghost_count = 0
+        #: whether `Next` was seen, which the last page shows too, without a link
+        self.has_next_button = False
         self.is_empty_list = False
+        self._in_pagination = False
+        self._in_empty_heading = False
         self._number: str | None = None
         self._link: str | None = None
 
@@ -48,14 +55,16 @@ class _PageParser(HTMLParser):
         """Open a row, or note what the next text belongs to."""
         values = {name: value or "" for name, value in attrs}
         classes = values.get("class", "").split()
+        if "Box-row" in classes:
+            self.row_count += 1
         if values.get("data-test-id") == "dg-repo-pkg-dependent":
             self.rows.append({})
         elif values.get("data-test-selector") == "pagination":
-            self.has_pagination = True
+            self._in_pagination = True
         elif "blankslate-heading" in classes:
-            self.is_empty_list = True
+            self._in_empty_heading = True
         elif tag == "img" and values.get("alt") == "@ghost":
-            self.has_ghost = True
+            self.ghost_count += 1
         elif tag == "a":
             self._link = values.get("href")
             if self.rows and values.get("data-hovercard-type") == "repository":
@@ -64,20 +73,27 @@ class _PageParser(HTMLParser):
             self._number = next((_NUMBER_ICONS[name] for name in classes if name in _NUMBER_ICONS), None)
 
     def handle_data(self, data: str) -> None:
-        """Take the number after an icon, or the target of the `Next` link."""
+        """Take the number after an icon, the target of the `Next` link, or the note about an empty list."""
         text = data.strip()
         if not text:
             return
         if self._number:
             self.rows[-1].setdefault(self._number, text)
             self._number = None
-        elif self.has_pagination and self._link and text == "Next":
+        elif self._in_pagination and text == "Next":
+            self.has_next_button = True
             self.next_url = self._link
+        elif self._in_empty_heading and "found any dependents" in text:
+            self.is_empty_list = True
 
     def handle_endtag(self, tag: str) -> None:
-        """Close a link."""
+        """Close a link, the text next to an icon, or the heading of an empty list."""
         if tag == "a":
             self._link = None
+        elif tag == "span":
+            self._number = None
+        elif tag == "h2":
+            self._in_empty_heading = False
 
 
 def parse_dependents(page: str) -> tuple[list[Dependent], str | None]:
@@ -96,21 +112,48 @@ def parse_dependents(page: str) -> tuple[list[Dependent], str | None]:
     parser = _PageParser()
     parser.feed(page)
     parser.close()
-    is_list = parser.has_pagination and (parser.rows or parser.has_ghost)
-    if not (is_list or parser.is_empty_list):
+    is_understood = parser.row_count == len(parser.rows) + parser.ghost_count
+    is_list = parser.row_count > 0 and parser.has_next_button
+    if not is_understood or is_list == parser.is_empty_list:
         raise MetricsError("the GitHub dependents page has an unknown layout")
     try:
         dependents = [
             Dependent(
                 repository=check_repository(row["repository"]),
-                stars=int(row["stars"].replace(",", "")),
-                forks=int(row["forks"].replace(",", "")),
+                stars=_parse_number(row["stars"]),
+                forks=_parse_number(row["forks"]),
             )
             for row in parser.rows
         ]
     except (KeyError, ValueError) as error:
         raise MetricsError("the GitHub dependents page has a row that cannot be read") from error
     return dependents, parser.next_url
+
+
+def _parse_number(text: str) -> int:
+    """Read an exact count, and refuse a rounded one.
+
+    >>> _parse_number("1,234")
+    1234
+    >>> _parse_number("1.2k")
+    Traceback (most recent call last):
+    ...
+    ValueError: not a count: 1.2k
+    """
+    if not _NUMBER.fullmatch(text):
+        raise ValueError(f"not a count: {text}")
+    return int(text.replace(",", ""))
+
+
+def _check_next_url(url: str, dependent_type: str) -> str:
+    """Refuse a link that leaves the list; the owner and name may differ, because GitHub redirects a renamed one."""
+    parts = urlsplit(url)
+    is_same_list = parts.path.endswith("/network/dependents") and parse_qs(parts.query).get("dependent_type") == [
+        dependent_type.upper()
+    ]
+    if not (url.startswith(f"{GITHUB_WEB}/") and is_same_list):
+        raise MetricsError("the GitHub dependents page links to another list")
+    return url
 
 
 def _request_page(requester: Requester, url: str) -> str:
@@ -150,9 +193,7 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int) -> tup
             time.sleep(PAGE_PAUSE)
         dependents, link = parse_dependents(_request_page(requester, url))
         found.update((dependent.repository, dependent) for dependent in dependents)
-        url = urljoin(first_url, link) if link else None
+        url = _check_next_url(urljoin(first_url, link), dependent_type) if link else None
         if not url:
             break
-        if not url.startswith(f"{GITHUB_WEB}/"):
-            raise MetricsError("the GitHub dependents page links to another site")
     return list(found.values()), url is None

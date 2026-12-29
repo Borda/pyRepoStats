@@ -4,13 +4,13 @@
 
 Everything lands in `--output_path`:
 
-| File                                                          | Content                                        |
-| :------------------------------------------------------------ | :--------------------------------------------- |
-| `dump-github_<owner>-<repo>.json`                             | the cache written by `scrape` and `dependents` |
-| `github_<owner>-<repo>_users-summary.csv`                     | per-user table                                 |
-| `github_<owner>-<repo>_user-comments_freq_<F>_type_<T>.csv`   | timeline table                                 |
-| `github_<owner>-<repo>_user-comments_freq_<F>_type_<T>.<ext>` | timeline figure (`pdf`, `png`, `svg`)          |
-| `github_<owner>-<repo>_dependents_<type>.csv`                 | dependents with stars and forks                |
+| File                                                          | Content                               |
+| :------------------------------------------------------------ | :------------------------------------ |
+| `dump-github_<owner>-<repo>.json`                             | the cache written by `scrape`         |
+| `github_<owner>-<repo>_users-summary.csv`                     | per-user table                        |
+| `github_<owner>-<repo>_user-comments_freq_<F>_type_<T>.csv`   | timeline table                        |
+| `github_<owner>-<repo>_user-comments_freq_<F>_type_<T>.<ext>` | timeline figure (`pdf`, `png`, `svg`) |
+| `github_<owner>-<repo>_dependents_<type>.csv`                 | dependents with stars and forks       |
 
 ## Environment variables
 

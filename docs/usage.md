@@ -59,25 +59,24 @@ Each combination of granularity and item type gets its own double chart: (a) the
 
 ## Dependents
 
-The `dependents` command reads which repositories depend on a project, with their stars and forks, from the dependents pages of GitHub. It needs no token and stores the list in the cache. `--dependent_type` is `repository` (default), `package` or `all`:
+The `dependents` command lists the repositories that depend on a project, with their stars and forks. It prints a table, the most starred first, and saves a CSV. It needs no token and no `scrape`:
 
 ```bash
-repostat dependents Borda/pyRepoStats --output_path ./stats --dependent_type all
+mkdir -p ./stats
+repostat dependents Borda/pyRepoStats --output_path ./stats
 ```
 
-`--dependents` of `analyze` takes the same types. It prints a table, the most starred first, and saves a CSV. `--min_stars` hides the smaller ones in the printed table, the CSV keeps all. No `scrape` is needed before a report of the dependents alone:
-
-```bash
-repostat analyze Borda/pyRepoStats --output_path ./stats --dependents repository --min_stars 10
-```
+- `--type package` lists the packages that depend on the project, by their repository, and `--type all` lists both, each in its own table and file.
+- `--min_stars 10` hides the smaller ones in the printed table; the CSV keeps all.
+- `--max_pages` limits the pages that are read for each type, 30 by default, with 30 entries on each. It takes a second or two per page.
 
 What to know about the numbers:
 
-- GitHub shows 30 entries on a page and does not sort them by stars. By default the command reads 30 pages for each type, so the list of a popular project is a part of the whole, and its most starred dependents may be missing. The run then says so. `--max_pages` reads more, at about one page per second.
-- GitHub offers no API for this list. If a page cannot be read, also after three more attempts, or its layout has changed, the run ends with an error and the cache keeps the list it had.
+- GitHub does not sort the list by stars. When a project has more dependents than the pages that were read, the most starred ones may be missing. The run then says that GitHub lists more.
+- GitHub offers no API for this list. If a page cannot be read, also after three more attempts, or its layout has changed, the run ends with an error and the CSV of an earlier run stays. When there are no dependents, that CSV is deleted.
 - When a repository publishes several packages, only the dependents of the one that GitHub shows first are read.
 - Packages that GitHub lists without a link to a repository, under the user `ghost`, are left out.
-- The `robots.txt` of GitHub asks crawlers to stay away from these pages, so fetch them rarely and with few pages.
+- The `robots.txt` of GitHub asks crawlers to stay away from these pages, so run the command rarely and with few pages.
 
 ## Figure format
 

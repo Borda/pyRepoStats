@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### 🚀 Added
 
-- `repostat dependents` collects the repositories and packages that depend on a project, with their stars and forks. `repostat analyze --dependents` prints them and saves a CSV, and `--min_stars` hides the smaller ones in the printed table. ([#107](https://github.com/Borda/pyRepoStats/pull/107))
+- `repostat dependents` lists the repositories or packages that depend on a project, with their stars and forks, as a table and a CSV. ([#107](https://github.com/Borda/pyRepoStats/pull/107))
 
 ### ⚠️ Breaking Changes
 
