@@ -46,6 +46,17 @@ def test_pages_are_joined_into_one_table_by_stars(get, sleep, tmp_path, capsys):
     assert "other/lib" not in printed
 
 
+@mock.patch("repo_stats.hosts.dependents.time.sleep", autospec=True)
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_all_pages_are_read_by_default(get, sleep, tmp_path, caplog):
+    """A long list is read to its end without any option."""
+    pages = [PAGE.replace("after=Mg", f"after={number}").replace("small/tool", f"o/r{number}") for number in range(40)]
+    get.side_effect = [page.encode() for page in (*pages, LAST_PAGE)]
+    dependents("o/r", output_path=str(tmp_path), type="package")
+    assert len(_saved(tmp_path)["repository"]) == 42
+    assert "--max_pages" not in caplog.text
+
+
 @pytest.mark.parametrize(
     ("page", "is_cut"), [pytest.param(PAGE, True, id="more-pages"), pytest.param(LAST_PAGE, False, id="last-page")]
 )
@@ -99,6 +110,7 @@ def test_temporary_failure_is_tried_again_after_wait(get, sleep, error, tmp_path
         pytest.param([PAGE.replace("1,234", "")], 1, "cannot be read", id="missing-number"),
         pytest.param([PAGE.replace("//github.com/o/r", "//example.com/o/r")], 1, "another list", id="other-site"),
         pytest.param([PAGE.replace("type=PACKAGE", "type=REPOSITORY")], 1, "another list", id="other-type"),
+        pytest.param([PAGE, PAGE], 2, "in a circle", id="repeated-link"),
     ],
 )
 @mock.patch("repo_stats.hosts.dependents.time.sleep", autospec=True)

@@ -67,16 +67,17 @@ repostat dependents Borda/pyRepoStats --output_path ./stats
 ```
 
 - `--type package` lists the packages that depend on the project, by their repository, and `--type all` lists both, each in its own table and file.
-- `--min_stars 10` hides the smaller ones in the printed table; the CSV keeps all.
-- `--max_pages` limits the pages that are read for each type, 30 by default, with 30 entries on each. It takes a second or two per page.
+- `--min_stars 10` hides the smaller ones in the printed table, by default it shows all; the CSV always keeps all.
+- `--max_pages 30` reads only the first 30 pages of each type, by default all are read. A page holds up to 30 entries and takes a second or two, so a project with 30,000 dependents needs about half an hour. The CSV is written at the end: a run that is stopped or fails saves nothing.
 
 What to know about the numbers:
 
-- GitHub does not sort the list by stars. When a project has more dependents than the pages that were read, the most starred ones may be missing. The run then says that GitHub lists more.
+- GitHub does not sort the list by stars. When `--max_pages` ends the run early, the most starred ones may be missing. The run then says that GitHub lists more.
+- The total in the header of the GitHub page can be much higher than the number of repositories that its pages list. The command saves the listed ones.
 - GitHub offers no API for this list. If a page cannot be read, also after three more attempts, or its layout has changed, the run ends with an error and the CSV of an earlier run stays. When there are no dependents, that CSV is deleted.
 - When a repository publishes several packages, only the dependents of the one that GitHub shows first are read.
 - Packages that GitHub lists without a link to a repository, under the user `ghost`, are left out.
-- The `robots.txt` of GitHub asks crawlers to stay away from these pages, so run the command rarely and with few pages.
+- The `robots.txt` of GitHub asks crawlers to stay away from these pages, so run the command rarely, and set `--max_pages` for a project with many dependents.
 
 ## Figure format
 

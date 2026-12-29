@@ -127,12 +127,12 @@ class Host:
         """Download all info from repository screening."""
 
     @abstractmethod
-    def fetch_dependents(self, dependent_type: str, max_pages: int) -> tuple[list[Dependent], bool]:
+    def fetch_dependents(self, dependent_type: str, max_pages: int | None) -> tuple[list[Dependent], bool]:
         """Download the repositories that depend on this one.
 
         Args:
             dependent_type: `repository` or `package`
-            max_pages: number of pages to read at most
+            max_pages: number of pages to read at most, all when None
 
         Returns:
             the repositories, and whether the list was read to its end

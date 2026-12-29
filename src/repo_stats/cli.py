@@ -131,7 +131,7 @@ def dependents(
     output_path: str = PATH_ROOT,
     type: Literal["repository", "package", "all"] = "repository",
     min_stars: NonNegativeInt = 0,
-    max_pages: PositiveInt = 30,
+    max_pages: PositiveInt | None = None,
 ) -> None:
     """List what depends on a repository, with stars and forks, from its public GitHub page.
 
@@ -140,7 +140,7 @@ def dependents(
         output_path: Path to output directory.
         type: Type of dependents to list.
         min_stars: Hide dependents with fewer stars in the printed table.
-        max_pages: Number of pages to read at most for each type, with 30 entries on each.
+        max_pages: Number of pages to read at most for each type, with 30 entries on each; all by default.
 
     """
     host = GitHub(repo_name=github_repo, output_path=output_path, resolve_auth=False)

@@ -5,6 +5,7 @@ import re
 import time
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from itertools import count
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from tqdm import tqdm
@@ -170,13 +171,13 @@ def _request_page(requester: Requester, url: str) -> str:
     raise AssertionError  # pragma: no cover
 
 
-def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int) -> tuple[list[Dependent], bool]:
+def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None) -> tuple[list[Dependent], bool]:
     """Read the dependents of a repository page by page, in the order GitHub lists them.
 
     Args:
         repo_name: repository as `owner/name`
         dependent_type: `repository` or `package`
-        max_pages: number of pages to read at most, GitHub shows 30 entries on each
+        max_pages: number of pages to read at most, all when None; GitHub shows 30 entries on each
 
     Returns:
         the listed repositories without repetition, and whether the list was read to its end
@@ -188,12 +189,17 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int) -> tup
     requester = Requester()
     found: dict[str, Dependent] = {}
     url: str | None = first_url
-    for number in tqdm(range(max_pages), desc=f"Fetching {dependent_type} dependents", unit="page"):
+    visited = set()
+    pages = count() if max_pages is None else range(max_pages)
+    for number in tqdm(pages, desc=f"Fetching {dependent_type} dependents", unit="page"):
         if number:
             time.sleep(PAGE_PAUSE)
+        visited.add(url)
         dependents, link = parse_dependents(_request_page(requester, url))
         found.update((dependent.repository, dependent) for dependent in dependents)
         url = _check_next_url(urljoin(first_url, link), dependent_type) if link else None
         if not url:
             break
+        if url in visited:
+            raise MetricsError("the GitHub dependents pages link in a circle")
     return list(found.values()), url is None
