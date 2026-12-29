@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## Unreleased
+
+### 🔧 Fixed
+
+- `analyze` deletes the user summary of an earlier run when the repository has no issues or pull requests, so an old table no longer passes for a current one. ([#106](https://github.com/Borda/pyRepoStats/pull/106))
+- On Windows, a failed save over a read-only cache no longer leaves a temporary file behind. ([#106](https://github.com/Borda/pyRepoStats/pull/106))
+
 ## [v0.2.1] — 2026-12-29
 
 ### 🌱 Changed
