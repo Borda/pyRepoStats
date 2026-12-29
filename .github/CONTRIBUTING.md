@@ -1,13 +1,13 @@
 # Contributing
 
-Any help or suggestions are welcome, whatever your experience. Please follow our [Code of Conduct](https://github.com/Borda/pyRepoStats/blob/main/.github/CODE_OF_CONDUCT.md).
+Any help or suggestions are welcome, whatever your experience. Please follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 - **Questions and ideas**: use [Discussions](https://github.com/Borda/pyRepoStats/discussions), the Q&A category is the place for usage help.
 - **Bugs and feature requests**: open an [issue](https://github.com/Borda/pyRepoStats/issues/new/choose).
-- **Security problems**: report them privately, as the [security policy](https://github.com/Borda/pyRepoStats/blob/main/.github/SECURITY.md) says, never in a public issue.
+- **Security problems**: report them privately, as the [security policy](SECURITY.md) says, never in a public issue.
 - **Typos and small documentation fixes**: open a pull request directly.
 
-This guide is the master document for the project rules. [AGENTS.md](https://github.com/Borda/pyRepoStats/blob/main/AGENTS.md) repeats the main ones as one line each for coding agents: change a rule here first, then its line there. Configuration files (`pyproject.toml`, `.pre-commit-config.yaml`, `action.yml`, `.github/workflows/`) outrank both guides. If they disagree, trust the configuration and tell us.
+This guide is the master document for the project rules. [AGENTS.md](../AGENTS.md) repeats the main ones as one line each for coding agents: change a rule here first, then its line there. Configuration files (`pyproject.toml`, `.pre-commit-config.yaml`, `action.yml`, `.github/workflows/`) outrank both guides. If they disagree, trust the configuration and tell us.
 
 ## Development setup
 
@@ -118,8 +118,9 @@ These rules protect the users of the package:
 | file or folder added, moved or removed | [Project structure](#project-structure), and every page or guide that names the old place |
 
 - **Write plain English**: short sentences, sentence case in headings, and only claims that the code backs.
+- **Link to files of this repository with relative paths**, not full GitHub addresses. For this guide, the site build turns them into links to GitHub.
 - **Add a new page to `nav` in `mkdocs.yml`.** When you move or rename a page or a heading, fix every link to it.
-- **This guide is also a page of the site.** Link from it to files outside `docs/` with full GitHub addresses, and do not use GitHub alerts or checkboxes here, which the site does not render.
+- **This guide is also a page of the site.** Do not use GitHub alerts or checkboxes here, which the site does not render.
 
 ## Building these docs
 
@@ -133,7 +134,7 @@ To enable publication, set the repository’s Pages source to **GitHub Actions**
 
 ## Reviewing pull requests
 
-Anyone may review. Check the behavior first, then the tests, the documentation and the changelog, and back each finding with a case that fails. Coding agents follow the [code review skill](https://github.com/Borda/pyRepoStats/blob/main/.github/skills/code-review/SKILL.md).
+Anyone may review. Check the behavior first, then the tests, the documentation and the changelog, and back each finding with a case that fails. Coding agents follow the [code review skill](skills/code-review/SKILL.md).
 
 ## Releasing
 

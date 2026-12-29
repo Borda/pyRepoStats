@@ -30,6 +30,6 @@ This is a spare-time project, so there is no guaranteed response time. We will c
 
 ## Using the tools safely
 
-- Prefer `gh auth login` or an environment variable over `--auth_token`; see [Authentication](https://borda.github.io/pyRepoStats/authentication/).
+- Prefer `gh auth login` or an environment variable over `--auth_token`; see [Authentication](../docs/authentication.md).
 - Pin the action and the reusable workflow to a full commit SHA in production.
-- Grant only the permissions that the [publishing recipes](https://borda.github.io/pyRepoStats/action-publishing/) list.
+- Grant only the permissions that the [publishing recipes](../docs/action-publishing.md) list.
