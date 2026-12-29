@@ -47,9 +47,7 @@ def _read_list(requester: Requester, url: str, page_size: int, max_pages: int | 
     logging.warning("Reached --max_pages, %s may list more: %s", INDEX_NAME, url)
 
 
-def _list_dependents(
-    requester: Requester, package: dict, dependent_type: str, max_pages: int | None
-) -> Iterator[dict]:
+def _list_dependents(requester: Requester, package: dict, dependent_type: str, max_pages: int | None) -> Iterator[dict]:
     """Read the repositories that depend on one package, or those of the packages that do."""
     name = quote(package["name"], safe="")
     if dependent_type == "repository":
