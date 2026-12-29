@@ -13,7 +13,7 @@ from requests.exceptions import RequestException
 from tqdm import tqdm
 
 from repo_stats.hosts.base import Host
-from repo_stats.hosts.dependents import Dependent, fetch_dependents
+from repo_stats.hosts.dependents import DependentsList, fetch_dependents
 
 
 class GitHub(Host):
@@ -169,7 +169,7 @@ see https://developer.github.com/v3/#rate-limiting
 
         return items
 
-    def fetch_dependents(self, dependent_type: str, max_pages: int | None) -> tuple[list[Dependent], bool]:
+    def fetch_dependents(self, dependent_type: str, max_pages: int | None) -> DependentsList:
         """Read the public dependents pages, which need no token."""
         return fetch_dependents(self.repo_name, dependent_type, max_pages)
 

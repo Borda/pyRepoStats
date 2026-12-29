@@ -21,6 +21,8 @@ PAGE_PAUSE = 1
 #: Icons that mark the two numbers of a row; the CSS classes for the layout change too often to rely on
 _NUMBER_ICONS = {"octicon-star": "stars", "octicon-repo-forked": "forks"}
 _NUMBER = re.compile(r"[0-9]{1,3}(,[0-9]{3})*|[0-9]+")
+#: label of the two tabs above the list, with GitHub's own totals
+_TOTAL = re.compile(r"(?P<count>[0-9][0-9,]*)\s+(?P<type>Repository|Repositories|Packages?)")
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,32 @@ class Dependent:
     repository: str
     stars: int
     forks: int
+
+
+@dataclass(frozen=True)
+class DependentsPage:
+    """What one page holds."""
+
+    dependents: list[Dependent]
+    #: link to the next page, None on the last one
+    next_url: str | None
+    #: all entries of the page, also those without a repository
+    entry_count: int
+    #: GitHub's own totals by type, empty when the page does not show them
+    totals: dict[str, int]
+
+
+@dataclass(frozen=True)
+class DependentsList:
+    """The repositories that depend on a project, without repetition, and how far the reading got."""
+
+    dependents: list[Dependent]
+    #: whether the list was read to its end
+    is_complete: bool
+    #: all entries that the pages list, also repeated ones and those without a repository
+    entry_count: int = 0
+    #: number of dependents that GitHub states, None when unknown
+    total: int | None = None
 
 
 class IncompleteDependentsError(MetricsError):
@@ -49,6 +77,7 @@ class _PageParser(HTMLParser):
         super().__init__()
         self.rows: list[dict[str, str]] = []
         self.next_url: str | None = None
+        self.totals: dict[str, int] = {}
         #: all rows of the list, to notice one that was not understood
         self.row_count = 0
         #: packages without a repository, shown for the user `ghost`; their rows have no link and no numbers
@@ -93,6 +122,9 @@ class _PageParser(HTMLParser):
         elif self._in_pagination and text == "Next":
             self.has_next_button = True
             self.next_url = self._link
+        elif self._link and "/network/dependents?" in self._link and (label := _TOTAL.fullmatch(text)):
+            name = "package" if label["type"].startswith("Package") else "repository"
+            self.totals[name] = int(label["count"].replace(",", ""))
         elif self._in_empty_heading and "found any dependents" in text:
             self.is_empty_list = True
 
@@ -106,14 +138,14 @@ class _PageParser(HTMLParser):
             self._in_empty_heading = False
 
 
-def parse_dependents(page: str) -> tuple[list[Dependent], str | None]:
+def parse_dependents(page: str) -> DependentsPage:
     """Read one dependents page.
 
     Args:
         page: HTML of the page
 
     Returns:
-        the listed repositories, and the link to the next page or None on the last one
+        the listed repositories, the link to the next page, and the counts
 
     Raises:
         MetricsError: If the page does not look like a list of dependents, so that a change of the page by GitHub is
@@ -137,7 +169,7 @@ def parse_dependents(page: str) -> tuple[list[Dependent], str | None]:
         ]
     except (KeyError, ValueError) as error:
         raise MetricsError("the GitHub dependents page has a row that cannot be read") from error
-    return dependents, parser.next_url
+    return DependentsPage(dependents, parser.next_url, parser.row_count, parser.totals)
 
 
 def _parse_number(text: str) -> int:
@@ -180,7 +212,7 @@ def _request_page(requester: Requester, url: str) -> str:
     raise AssertionError  # pragma: no cover
 
 
-def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None) -> tuple[list[Dependent], bool]:
+def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None) -> DependentsList:
     """Read the dependents of a repository page by page, in the order GitHub lists them.
 
     Args:
@@ -189,7 +221,7 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None)
         max_pages: number of pages to read at most, all when None; GitHub shows 30 entries on each
 
     Returns:
-        the listed repositories without repetition, and whether the list was read to its end
+        the listed repositories, whether the list was read to its end, and the counts
 
     Raises:
         MetricsError: If the first page cannot be read.
@@ -200,15 +232,18 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None)
     found: dict[str, Dependent] = {}
     url: str | None = first_url
     visited = set()
+    entry_count, total = 0, None
     pages = count() if max_pages is None else range(max_pages)
     try:
         for number in tqdm(pages, desc=f"Fetching {dependent_type} dependents", unit="page"):
             if number:
                 time.sleep(PAGE_PAUSE)
             visited.add(url)
-            dependents, link = parse_dependents(_request_page(requester, url))
-            found.update((dependent.repository, dependent) for dependent in dependents)
-            url = _check_next_url(urljoin(first_url, link), dependent_type) if link else None
+            page = parse_dependents(_request_page(requester, url))
+            found.update((dependent.repository, dependent) for dependent in page.dependents)
+            entry_count += page.entry_count
+            total = page.totals.get(dependent_type, total)
+            url = _check_next_url(urljoin(first_url, page.next_url), dependent_type) if page.next_url else None
             if not url:
                 break
             if url in visited:
@@ -217,4 +252,4 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None)
         if not found:
             raise
         raise IncompleteDependentsError(str(error) or "stopped by the user", list(found.values())) from error
-    return list(found.values()), url is None
+    return DependentsList(list(found.values()), url is None, entry_count, total)

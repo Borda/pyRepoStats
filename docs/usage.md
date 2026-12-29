@@ -73,7 +73,8 @@ repostat dependents Borda/pyRepoStats --output_path ./stats
 What to know about the numbers:
 
 - GitHub does not sort the list by stars. When `--max_pages` ends the run early, the most starred ones may be missing. The run then says that GitHub lists more.
-- The totals in the header of the GitHub page can be much higher than the number of entries that its pages list; GitHub calls them approximate. The command saves the listed ones. Public repositories without a dependency graph are not among them.
+- The totals on the GitHub page can be much higher than the number of entries that its pages list, and the run then prints a warning with both numbers. GitHub calls the totals approximate, and the command can only save the listed ones.
+- GitHub does not list repositories without a dependency graph. Since June 2025 the graph is [off by default in new public repositories](https://github.blog/changelog/2025-06-17-dependency-graph-now-defaults-to-off/), and GitHub turns it off in inactive ones, so many real dependents are missing.
 - A repository that publishes several dependent packages is saved once.
 - GitHub offers no API for this list. If a page cannot be read, also after three more attempts, or its layout has changed, the run ends with an error and the CSV of an earlier complete run stays. When there are no dependents, that CSV is deleted.
 - When a repository publishes several packages, only the dependents of the one that GitHub shows first are read.

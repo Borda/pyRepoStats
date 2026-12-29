@@ -12,6 +12,7 @@ import pytest
 from repo_stats.__main__ import cli_main, commands
 from repo_stats.cli import analyze
 from repo_stats.data_io import convert_date
+from repo_stats.hosts.dependents import DependentsList
 from repo_stats.visual import draw_comments_timeline
 
 
@@ -155,7 +156,7 @@ def test_dependents_command_passes_options(github, tmp_path):
     host = github.return_value
     host.configure_mock(HOST_NAME="github", output_path=str(tmp_path), repo_name="o/r")
     host.name = "o-r"
-    host.fetch_dependents.return_value = ([], True)
+    host.fetch_dependents.return_value = DependentsList([], is_complete=True)
     run_cli(f"dependents o/r --output_path {tmp_path} --type all --max_pages 2")
     assert github.call_args.kwargs["resolve_auth"] is False
     assert host.fetch_dependents.call_args_list == [

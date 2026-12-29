@@ -70,6 +70,27 @@ def test_list_cut_by_page_limit_is_reported(get, page, is_cut, tmp_path, caplog)
 
 
 @pytest.mark.parametrize(
+    ("total", "warning"),
+    [
+        pytest.param("6,792", "counts 6,792 package dependents, but its pages list 3 entries from 2", id="more"),
+        pytest.param("2", None, id="equal"),
+    ],
+)
+@mock.patch("repo_stats.hosts.dependents.Requester.get", autospec=True)
+def test_total_above_saved_list_is_reported(get, total, warning, tmp_path, caplog):
+    """A list shorter than the total on the page of GitHub does not pass for all dependents."""
+    tabs = "".join(
+        f'<a href="/o/r/network/dependents?dependent_type={name}"><svg></svg>\n {count}\n {label}\n</a>'
+        for name, count, label in (("REPOSITORY", "9,999", "Repositories"), ("PACKAGE", total, "Packages"))
+    )
+    get.return_value = LAST_PAGE.replace('<div class="Box">', f'<div class="Box">{tabs}').encode()
+    dependents("o/r", output_path=str(tmp_path), type="package")
+    assert [record.message for record in caplog.records if "GitHub counts" in record.message] == (
+        [f"GitHub {warning} repositories."] if warning else []
+    )
+
+
+@pytest.mark.parametrize(
     ("stop", "reason"),
     [
         pytest.param([KeyboardInterrupt()], "stopped by the user", id="ctrl-c"),

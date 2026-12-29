@@ -147,7 +147,7 @@ def dependents(
     host = GitHub(repo_name=github_repo, output_path=output_path, resolve_auth=False)
     for name in ["repository", "package"] if type == "all" else [type]:
         try:
-            found, is_complete = host.fetch_dependents(name, max_pages=max_pages)
+            listed = host.fetch_dependents(name, max_pages=max_pages)
         except IncompleteDependentsError as error:
             path = save_partial_dependents(host, name, error.found)
             raise SystemExit(
@@ -155,6 +155,14 @@ def dependents(
             ) from error
         except MetricsError as error:
             raise SystemExit(f"Reading the {name} dependents failed, no table of them was saved: {error}") from error
-        show_dependents(host, name, found, min_stars=min_stars)
-        if not is_complete:
+        show_dependents(host, name, listed.dependents, min_stars=min_stars)
+        if not listed.is_complete:
             logging.warning("GitHub lists more %s dependents, raise --max_pages to read them.", name)
+        elif listed.total and listed.total > len(listed.dependents):
+            logging.warning(
+                "GitHub counts %s %s dependents, but its pages list %s entries from %s repositories.",
+                f"{listed.total:,}",
+                name,
+                f"{listed.entry_count:,}",
+                f"{len(listed.dependents):,}",
+            )
