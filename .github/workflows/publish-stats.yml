@@ -23,7 +23,7 @@ on:
         type: string
         default: ""
       output:
-        description: Path of the SVG in the repository, without a comma. An existing file there is the history the run continues.
+        description: Path of the SVG in the repository, without a comma, a newline or trailing white space. An existing file there is the history the run continues.
         type: string
         default: assets/repo-stats.svg
       branch:
@@ -70,22 +70,7 @@ jobs:
         id: target
         env:
           SVG: ${{ inputs.output }}
-        run: |
-          python3 -I -S - <<'PY'
-          import os
-          import sys
-
-          sys.path.insert(0, "repo-stats-action/src")
-          from repo_stats.metrics.common import MetricsError
-          from repo_stats.metrics.output import literal_pathspec, resolve_output, set_outputs, workspace_root
-
-          try:
-              _, path = resolve_output(os.environ["SVG"], workspace_root({"GITHUB_WORKSPACE": "stats"}))
-              pathspec = literal_pathspec(path)
-          except MetricsError as error:
-              sys.exit(f"::error::{error}")
-          set_outputs(os.environ, {"path": path, "pathspec": pathspec})
-          PY
+        run: python3 -I -S repo-stats-action/.github/scripts/check_output_path.py
 
       # The branch holds history that no later run can fetch again, so it is ignored only when it is a leftover: its last
       # commit is the one a merged or closed pull request ended with. A branch whose pull request could not be opened counts.
@@ -96,43 +81,7 @@ jobs:
           BASE: ${{ github.ref_name }}
           BRANCH: ${{ inputs.branch }}
           SVG: ${{ steps.target.outputs.path }}
-        run: |
-          set -euo pipefail
-          # a pending pull request can be merged after the checkout, so the file to continue from is taken as it is now
-          continue_from_base() {
-            current=$(git ls-remote --heads origin "refs/heads/$BASE") # empty when the run started from a tag
-            if [ -n "$current" ]; then
-              git fetch -q --no-tags --depth=1 origin "refs/heads/$BASE"
-              git reset -q --hard FETCH_HEAD
-            fi
-            exit 0
-          }
-          found=0
-          tip=$(git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" | cut -f1) || found=$?
-          if [ "$found" -eq 2 ]; then
-            continue_from_base # no update is pending, so the current branch holds the newest file
-          elif [ "$found" -ne 0 ]; then
-            echo "::error::could not look up the branch $BRANCH"
-            exit "$found"
-          fi
-          # one line per pull request from this branch: state, base, last commit
-          pulls=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" --paginate \
-            -f state=all -f per_page=100 -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
-            --jq ".[] | select(.head.repo.full_name == \"$GITHUB_REPOSITORY\") | [.state, .base.ref, .head.sha] | @tsv")
-          # the empty strings make awk compare text: it would take the branches 3.1 and 3.10 for equal numbers
-          other=$(awk -F '\t' -v base="$BASE" '$1 == "open" && ($2 "") != (base "") { print $2; exit }' <<< "$pulls")
-          if [ -n "$other" ]; then
-            echo "::error::$BRANCH has an open pull request into $other; set another branch input for runs on $BASE"
-            exit 1
-          fi
-          if ! grep -q "^open" <<< "$pulls" && grep -q "^closed.*$tip\$" <<< "$pulls"; then
-            echo "$BRANCH is left over from a merged or closed pull request, continuing from the file on $BASE"
-            continue_from_base
-          fi
-          git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH"
-          if git cat-file -e "FETCH_HEAD:$SVG" 2> /dev/null; then
-            git --literal-pathspecs checkout FETCH_HEAD -- "$SVG"
-          fi
+        run: bash ../repo-stats-action/.github/scripts/continue_from_pending.sh
 
       - name: 📈 Record the stats
         id: stats

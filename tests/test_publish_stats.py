@@ -1,4 +1,7 @@
-"""Steps of the reusable workflow ``publish-stats.yml``, run with the commands that the workflow file holds."""
+"""Steps of the reusable workflow ``publish-stats.yml``, run with the commands that the workflow file holds.
+
+The workflow checks this repository out as ``repo-stats-action``, so the tests link it under that name.
+"""
 
 import os
 import re
@@ -57,7 +60,8 @@ def test_only_open_pull_request_into_other_branch_is_reported(pull: str, reporte
 
     A missed one would mix the histories of two branches in one pull request.
     """
-    command = re.search(r'\$\((awk .+) <<< "\$pulls"\)', step_script("Continue from the SVG"))[1]
+    script = (ROOT / ".github/scripts/continue_from_pending.sh").read_text(encoding="utf-8")
+    command = re.search(r'\$\((awk .+) <<< "\$pulls"\)', script)[1]
     argv = [part.replace("$BASE", "3.1") for part in shlex.split(command)]
     result = subprocess.run(
         argv, input=f"{pull}\n", capture_output=True, encoding="utf-8", timeout=TIMEOUT_SECONDS, check=True
@@ -88,6 +92,7 @@ def test_check_step_reports_normalized_path_and_literal_pathspec(tmp_path: Path)
 @pytest.mark.parametrize("leftover", [pytest.param(False, id="no-branch"), pytest.param(True, id="leftover-branch")])
 def test_file_merged_after_checkout_is_continued(tmp_path: Path, leftover: bool) -> None:
     """A pull request merged between the checkout and this step keeps its periods."""
+    (tmp_path / "repo-stats-action").symlink_to(ROOT, target_is_directory=True)
     origin, checkout, tools = tmp_path / "origin", tmp_path / "stats", tmp_path / "tools"
     origin.mkdir()
     run(["git", "init", "-q", "-b", "main"], origin)
@@ -124,6 +129,7 @@ def test_pending_svg_is_restored_without_touching_other_files(tmp_path: Path) ->
 
     As a plain pathspec, ``:x.svg`` names ``x.svg``, so the step would restore that file and lose the pending history.
     """
+    (tmp_path / "repo-stats-action").symlink_to(ROOT, target_is_directory=True)
     origin, checkout, tools = tmp_path / "origin", tmp_path / "stats", tmp_path / "tools"
     origin.mkdir()
     run(["git", "init", "-q", "-b", "main"], origin)
