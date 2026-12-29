@@ -2,6 +2,7 @@
 
 import os
 import re
+import subprocess
 from pathlib import Path
 from unittest import mock
 
@@ -9,7 +10,14 @@ import pytest
 from conftest import POSIX_ONLY
 
 from repo_stats.metrics.common import MetricsError
-from repo_stats.metrics.output import resolve_output, set_outputs, workspace_root, write_atomic, write_summary
+from repo_stats.metrics.output import (
+    literal_pathspec,
+    resolve_output,
+    set_outputs,
+    workspace_root,
+    write_atomic,
+    write_summary,
+)
 
 _ENTRY = re.compile(
     r"(?P<name>[^<\n]+)<<(?P<delimiter>ghadelimiter_[0-9a-f]{32})\n(?P<value>.*?)\n(?P=delimiter)\n", re.S
@@ -106,6 +114,38 @@ def test_resolve_output_rejects_fifo(tmp_path: Path) -> None:
     os.mkfifo(tmp_path / "pipe.svg")
     with pytest.raises(MetricsError, match="not a regular file"):
         resolve_output("pipe.svg", workspace_root({"GITHUB_WORKSPACE": str(tmp_path)}))
+
+
+# ---- literal_pathspec ----------------------------------------------------------------------------------------------
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("name", [":x.svg", "x*.svg", "[x].svg"])
+def test_literal_pathspec_stages_only_named_file(tmp_path: Path, name: str) -> None:
+    """Each name also matches ``x.svg`` when Git reads it as a pattern, so a plain path would stage that file."""
+    (tmp_path / "x.svg").write_text("other", encoding="utf-8")
+    (tmp_path / name).write_text("stats", encoding="utf-8")
+    # without inherited `GIT_*`, as a hook gets them, so that git cannot write to the repository of the caller
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    subprocess.run(["git", "init", "-q", str(tmp_path)], env=env, timeout=60, check=True)
+    git = ["git", "-C", str(tmp_path)]
+    subprocess.run([*git, "add", "--", literal_pathspec(name)], env=env, timeout=60, check=True)
+    assert subprocess.check_output([*git, "ls-files", "-z"], env=env, timeout=60) == f"{name}\0".encode()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("a,b.svg", id="comma"),
+        pytest.param("a\nb.svg", id="newline"),
+        pytest.param("a.svg ", id="trailing-space"),
+        pytest.param("a.svg\ufeff", id="trailing-byte-order-mark"),
+    ],
+)
+def test_literal_pathspec_refuses_path_changed_by_list_parsing(path: str) -> None:
+    """The pull request action splits and trims its list, so such a path would arrive as other file names."""
+    with pytest.raises(MetricsError, match="must not hold a comma or a newline, or end in white space"):
+        literal_pathspec(path)
 
 
 # ---- set_outputs ---------------------------------------------------------------------------------------------------

@@ -268,6 +268,18 @@ def _count(value: int | None) -> str:
     return "—" if value is None else f"{value:,}"
 
 
+def _recorded_week(state: State) -> str:
+    """Name the ISO week in which the latest recorded period ended, or return an empty text when there is none.
+
+    The week comes from the stored history, never from the clock, so it also fits a render-only run and a run that
+    crosses midnight.
+    """
+    if not state.history:
+        return ""
+    year, week, _ = state.history[-1].end.isocalendar()
+    return f"{year}/{week:02}"
+
+
 def summary_lines(state: State, report: Report, changed: bool, *, render_only: bool) -> list[str]:
     """Build the step summary text."""
     latest = state.history[-1] if state.history else None
@@ -321,7 +333,7 @@ def run(options: Options, endpoints: Endpoints, env: Mapping[str, str]) -> bool:
     periods = options.effective_periods(state.frequency)
     text = render_svg(state, replace(options.presentation, periods=periods))
     changed = not unchanged(target, text)
-    outputs = {"changed": str(changed).lower(), "path": relative}
+    outputs = {"changed": str(changed).lower(), "path": relative, "week": _recorded_week(state)}
     if changed:
         _check_readable_size(state, text)
         # the outputs are written before the file is replaced, so a run that cannot report a change does not make one

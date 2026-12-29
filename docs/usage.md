@@ -10,7 +10,7 @@ repostat analyze --help
 
 ## User summary table
 
-The table lists everyone who opened or commented on an issue or pull request. Pick columns with `--users_summary+`, the first one is used for sorting. Available columns are `opened PRs`, `merged PRs`, `commented PRs`, `opened issues`, `commented issues` and `all opened`:
+The table lists everyone who opened or commented on an issue or pull request. Pick columns with `--users_summary+`, the first one is used for sorting, and users with equal numbers are in name order. Available columns are `opened PRs`, `merged PRs`, `commented PRs`, `opened issues`, `commented issues` and `all opened`:
 
 ```bash
 repostat analyze Borda/pyRepoStats --output_path ./stats --users_summary+ "merged PRs" --users_summary+ "opened issues"
@@ -54,7 +54,7 @@ repostat analyze Borda/pyRepoStats --output_path ./stats --user_comments+ W --us
 repostat analyze Borda/pyRepoStats --output_path ./stats --user_comments+ W --user_comments+ M
 ```
 
-Each call draws a double chart: (a) cumulative aggregation over all users and (b) a heatmap with time on the Y-axis and users on the X-axis.
+Each combination of granularity and item type gets its own double chart: (a) the contributions per period, stacked by user, and (b) a heatmap with time on the Y-axis and users on the X-axis. Both show only the users that reach [`--min_contribution`](#contribution-filter) in that timeline, which is 3 by default. When no user reaches it, only the CSV table is written; when no comment matches, neither file is written. A file that an earlier run saved under the name of one not written is deleted.
 
 ## Figure format
 

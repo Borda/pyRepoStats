@@ -28,8 +28,10 @@ from repo_stats.metrics.common import (
 from repo_stats.metrics.render import DEFAULT_COLORS, Presentation
 
 ENV_PREFIX = "REPO_STATS_"
-#: Test seam: the date a run takes as today, for the action, which has no input for it.
+#: Test seam: the date a run takes as today, for the action, which has no input for it. Ignored outside test mode.
 ENV_TEST_TODAY = "REPO_STATS_TEST_TODAY"
+#: Test seam: exactly ``true`` turns the test mode on; never set it in a production run.
+ENV_TEST_MODE = "REPO_STATS_TEST_MODE"
 DEFAULT_OUTPUT = "assets/repo-stats.svg"
 MAX_TITLE_LENGTH = 80
 MAX_COLORS_LENGTH = 500
@@ -94,7 +96,8 @@ def build_parser(env: Mapping[str, str]) -> argparse.ArgumentParser:
         parser.add_argument(
             f"--{name}", nargs="?", const="true", default=env.get(ENV_PREFIX + name.upper().replace("-", "_"), "")
         )
-    parser.add_argument("--today", default=env.get(ENV_TEST_TODAY, ""), help=argparse.SUPPRESS)
+    today = env.get(ENV_TEST_TODAY, "") if env.get(ENV_TEST_MODE) == "true" else ""
+    parser.add_argument("--today", default=today, help=argparse.SUPPRESS)
     return parser
 
 

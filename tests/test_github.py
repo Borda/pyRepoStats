@@ -12,6 +12,7 @@ from github.Issue import Issue
 from requests.exceptions import ReadTimeout
 
 from repo_stats.hosts import GitHub
+from repo_stats.stats import compute_user_comment_timeline
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dump-github_Borda-pyRepoStats.json"
 
@@ -116,6 +117,63 @@ def test_failed_issues_do_not_block_the_others(tmp_path):
     retry = _scraper(tmp_path, count=5)
     retry.fetch_data()
     assert retry.repo.get_issue.call_args_list == [mock.call(i) for i in (4, 5, 1, 2, 3)]
+
+
+def test_recovered_issue_is_fetched_despite_failing_ones(tmp_path):
+    """An issue that works again gets its turn although four others, listed before it, always time out.
+
+    The cache comes from a version that only marked a failure, so all five start out equal.
+    """
+    tickets = {
+        str(i): {
+            "number": i,
+            "html_url": f"https://github.com/o/r/issues/{i}",
+            "updated_at": None,
+            "comments": 0,
+            "fetch_failed": True,
+        }
+        for i in range(1, 6)
+    }
+    cache = tmp_path / "dump-github_o-r.json"
+    cache.write_text(json.dumps({"version": "0.2.0", "raw_tickets": tickets}), encoding="utf-8")
+
+    def _get_issue(number):
+        if number < 5:
+            raise ReadTimeout
+        return mock.MagicMock()
+
+    for _ in range(2):
+        host = _scraper(tmp_path, count=5)
+        host.repo.get_issue.side_effect = _get_issue
+        host.fetch_data()
+
+    saved = json.loads(cache.read_text(encoding="utf-8"))["raw_tickets"]
+    assert [number for number, ticket in saved.items() if ticket["updated_at"]] == ["5"]
+
+
+@pytest.mark.parametrize(
+    ("comment_ids", "review_ids"),
+    [pytest.param([1, 2], [], id="comments"), pytest.param([], [1, 2], id="review-comments")],
+)
+def test_fetched_comments_of_same_second_count_separately(tmp_path, comment_ids, review_ids):
+    """Two equal comments by one user in one second stay two contributions, because GitHub gives each its own ID."""
+    host = _scraper(tmp_path)
+    posted = datetime(2024, 1, 15)
+    comments, reviews = (
+        [
+            mock.Mock(id=i, user=mock.Mock(login="amy"), body="Fails on Linux.", created_at=posted, updated_at=posted)
+            for i in ids
+        ]
+        for ids in (comment_ids, review_ids)
+    )
+    host.repo.get_issue.return_value.get_comments.return_value = comments
+    host.repo.get_pull.return_value.get_review_comments.return_value = reviews
+    overview = {"number": 1, "html_url": "https://github.com/o/r/pull/1", "updated_at": "2024-01-15"}
+
+    tickets = host._update_details({}, {"1": overview})
+
+    timeline = compute_user_comment_timeline(host._convert_comments_timeline(tickets.values()), freq="M")
+    assert timeline.to_dict() == {"amy": {"2024-01": 2}}
 
 
 def test_transport_streak_resets_after_success(tmp_path, caplog):

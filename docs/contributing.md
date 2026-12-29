@@ -1,3 +1,1 @@
-<!-- This page only includes .github/CONTRIBUTING.md: edit that file, not this one. -->
-
---8<-- ".github/CONTRIBUTING.md"
+<!-- docs_hooks.py fills this page with .github/CONTRIBUTING.md: edit that file, not this one. -->

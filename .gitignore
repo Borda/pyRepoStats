@@ -132,6 +132,7 @@ dmypy.json
 .idea/
 
 # AI assited
+.claude/agent-memory/
 .claude/state/
 .plans/
 .reports/

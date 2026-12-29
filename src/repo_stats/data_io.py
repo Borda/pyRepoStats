@@ -6,6 +6,7 @@ import codecs
 import json
 import logging
 import os
+import secrets
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -95,15 +96,18 @@ def save_data(data: dict, path_dir: str, repo_name: str, host: str = "") -> str:
 
     # same folder, so that the replacement stays on one file system; a plain `open` keeps the usual file permissions
     target = Path(cache_path).resolve()  # a linked cache stays a link
-    temporary = Path(f"{target}.{os.getpid()}.tmp")
+    temporary = target.with_name(f".{secrets.token_hex(8)}.tmp")  # short, so a long cache name stays usable
+    fopen = temporary.open("x", encoding="utf-8")  # outside `try`, so that the cleanup removes only a file made here
     try:
-        with temporary.open("w", encoding="utf-8") as fopen:
+        with fopen:
             if target.exists():
                 shutil.copymode(target, temporary)
             json.dump(data, fopen, ensure_ascii=False)
         os.replace(temporary, target)
     finally:
-        temporary.unlink(missing_ok=True)
+        if temporary.exists():
+            temporary.chmod(0o600)  # Windows does not delete a file with the mode of a read-only cache
+            temporary.unlink()
 
     return cache_path
 

@@ -5,10 +5,11 @@ from unittest import mock
 
 import defusedxml.ElementTree as ET
 import pytest
-from conftest import PACKAGE, POSIX_ONLY, Harness
+from conftest import PACKAGE, POSIX_ONLY, REPO, Harness
 
 from repo_stats.metrics import main
 from repo_stats.metrics.common import Metric
+from repo_stats.metrics.inputs import parse_options
 from repo_stats.metrics.render import DEFAULT_COLORS
 
 HOSTILE_TITLE = "a\"b'c <script>alert(1)</script> & $(id) `x` ${HOME}"
@@ -251,8 +252,17 @@ def test_out_of_bounds_and_malformed_values_rejected(
 
 def test_today_can_come_from_the_environment(harness: Harness) -> None:
     harness.script_ok()
-    assert main([], harness.env(REPO_STATS_TEST_TODAY="2026-11-18")) == 0
+    assert main([], harness.env(REPO_STATS_TEST_MODE="true", REPO_STATS_TEST_TODAY="2026-11-18")) == 0
     assert harness.state().history[-1].end == date(2026, 11, 15)
+
+
+@pytest.mark.parametrize(
+    "mode", [pytest.param({}, id="unset"), pytest.param({"REPO_STATS_TEST_MODE": "false"}, id="false")]
+)
+def test_today_variable_is_ignored_outside_test_mode(mode: dict[str, str]) -> None:
+    """A production run that inherits the date variable still records the real date."""
+    env = {"REPO_STATS_REPOSITORY": REPO, "REPO_STATS_TEST_TODAY": "2026-11-18", **mode}
+    assert parse_options([], env).today is None
 
 
 @pytest.mark.parametrize("today", ["2026-W48-1", "0001-01-01", "2026-13-01"])

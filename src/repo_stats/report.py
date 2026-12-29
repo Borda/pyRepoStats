@@ -4,6 +4,7 @@ import logging
 import os
 
 import matplotlib.pyplot as plt
+from matplotlib.backend_bases import FigureCanvasBase
 from tabulate import tabulate
 
 from repo_stats.hosts import Host
@@ -21,18 +22,22 @@ PDF_USER_COMMENTS = "%s_%s_user-comments_freq_%s_type_%s.pdf"
 def print_users_summary(host: Host, columns: list[str]) -> str | None:
     """Show user contribution overview and print table to terminal with selected `columns`.
 
+    Without tickets no table is written, and one that an earlier run saved is deleted.
+
     Args:
         host: host with loaded and preprocessed data
         columns: select columns to be shown in terminal
 
     Returns:
-        path to the exported table
+        path to the exported table, or None without tickets
     """
     logging.debug("Show users summary...")
     assert host.DATA_KEY_SIMPLE in host.data, "forgotten call `_convert_to_simple`"
 
+    csv_path = os.path.join(host.output_path, CSV_USERS_SUMMARY % (host.HOST_NAME, host.name))
     if not host.data.get(host.DATA_KEY_SIMPLE):
         logging.warning("No data to process/show.")
+        _remove_outdated(csv_path)
         return None
 
     df_users = compute_users_summary(
@@ -57,8 +62,7 @@ def print_users_summary(host: Host, columns: list[str]) -> str | None:
 
     # filter just some columns
     df_users = df_users[columns]
-    df_users = df_users.sort_values(columns[0], ascending=False, kind="stable")
-    csv_path = os.path.join(host.output_path, CSV_USERS_SUMMARY % (host.HOST_NAME, host.name))
+    df_users = df_users.sort_index().sort_values(columns[0], ascending=False, kind="stable")  # ties by name
     df_users.to_csv(csv_path)
     df_users.index = df_users.index.map(lambda u: host.USER_URL_TEMPLATE % {"user": u})
     print(
@@ -71,10 +75,25 @@ def print_users_summary(host: Host, columns: list[str]) -> str | None:
     return csv_path
 
 
+def _remove_outdated(*paths: str) -> None:
+    """Delete files of an earlier run that this run would replace but has no data for."""
+    for path in paths:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            continue
+        except OSError as error:  # e.g. open in a viewer; the new table still has to be saved
+            logging.warning("Could not remove the outdated file: %s (%s)", path, error)
+            continue
+        logging.warning("Removed the outdated file: %s", path)
+
+
 def show_user_comments(
     host: Host, freq: str = "W", parent_type: str = "", show_fig: bool = True, fig_format: str = "pdf"
 ) -> tuple[str, str | None] | None:
     """Export all matching comments and chart users meeting the contribution minimum.
+
+    A file that is not written, for lack of data, is deleted if an earlier run saved it under the same name.
 
     Args:
         host: host with loaded and preprocessed data
@@ -95,27 +114,30 @@ def show_user_comments(
         parent_type=parent_type,
         freq=freq,
     )
+    name_parts = (host.HOST_NAME, host.name, freq, parent_type or "all")
+    csv_path = os.path.join(host.output_path, CSV_USER_COMMENTS % name_parts)
+    fig_name = os.path.splitext(PDF_USER_COMMENTS % name_parts)[0]
+    fig_suffix = fig_format.lstrip(".").lower()
+    fig_path = os.path.join(host.output_path, f"{fig_name}.{fig_suffix}")
+    # no figure can exist in a format that cannot be saved, so a file with such a suffix is not ours to delete
+    old_figures = [fig_path] if fig_suffix in FigureCanvasBase.get_supported_filetypes() else []
     if df_comments.empty:
         logging.warning("No comments match the requested timeline.")
+        _remove_outdated(csv_path, *old_figures)
         return None
 
-    csv_path = os.path.join(
-        host.output_path, CSV_USER_COMMENTS % (host.HOST_NAME, host.name, freq, parent_type or "all")
-    )
     df_comments.to_csv(csv_path)
-
     cum_sum = df_comments.sum(axis=0)
     select_users = list(cum_sum[cum_sum >= host.min_contribution_count].index)
     if not select_users:
         logging.warning("No users meet the minimum contribution count of %s.", host.min_contribution_count)
+        _remove_outdated(*old_figures)
         return csv_path, None
 
     fig, extras = draw_comments_timeline(
         df_comments[select_users],
         title=f"User comments aggregation @{host.timestamp} - Freq: {freq}, Type:{parent_type or 'all'}",
     )
-    fig_name = PDF_USER_COMMENTS % (host.HOST_NAME, host.name, freq, parent_type or "all")
-    fig_path = os.path.join(host.output_path, f"{os.path.splitext(fig_name)[0]}.{fig_format.lstrip('.').lower()}")
     fig.savefig(fig_path, bbox_extra_artists=(extras["legend"], extras["colorbar"]), bbox_inches="tight")
     if not show_fig:
         plt.close(fig)
