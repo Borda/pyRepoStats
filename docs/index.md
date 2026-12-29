@@ -11,6 +11,7 @@ Who actually keeps an open-source project alive? This project answers with numbe
 - cumulative **caching**: the first scrape downloads everything, later runs fetch only what changed
 - collection of **overall user contributions** to issues/PRs (opened, merged, commented)
 - visualization of **aggregated timeline** of past contributions as PDF, PNG or SVG
+- list of **dependents**: the repositories and packages that depend on a project, with their stars and forks
 - **zero-config authentication**: reuses your `gh auth login` session, no token to copy around
 
 ## Repo stats action

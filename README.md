@@ -19,6 +19,7 @@ Who actually keeps an open-source project alive? This project answers with numbe
 - cumulative **caching**: the first scrape downloads everything, later runs fetch only what changed
 - **per-user contributions** to issues and pull requests: opened, merged, commented
 - **timelines** by day, week, month or year as CSV and PDF, PNG or SVG
+- **dependents**: the repositories and packages that depend on a project, with their stars and forks
 - **zero-config authentication**: reuses your `gh auth login` session, no token to copy around
 
 It needs Python 3.12 or newer. The package is not on PyPI yet, install it straight from GitHub:

@@ -1,9 +1,10 @@
-"""Tables and charts from the data of a host: the user summary and the comment timeline."""
+"""Tables and charts from the data of a host: the user summary, the comment timeline and the dependents."""
 
 import logging
 import os
 
 import matplotlib.pyplot as plt
+import pandas as pd
 from matplotlib.backend_bases import FigureCanvasBase
 from tabulate import tabulate
 
@@ -17,6 +18,8 @@ CSV_USERS_SUMMARY = "%s_%s_users-summary.csv"
 CSV_USER_COMMENTS = "%s_%s_user-comments_freq_%s_type_%s.csv"
 #: template name for exporting Figure/PDF with comment's contributions
 PDF_USER_COMMENTS = "%s_%s_user-comments_freq_%s_type_%s.pdf"
+#: template name for exporting CSV with dependents
+CSV_DEPENDENTS = "%s_%s_dependents_%s.csv"
 
 
 def print_users_summary(host: Host, columns: list[str]) -> str | None:
@@ -143,3 +146,33 @@ def show_user_comments(
         plt.close(fig)
 
     return csv_path, fig_path
+
+
+def show_dependents(host: Host, dependent_type: str, min_stars: int = 0) -> str | None:
+    """Export the dependents of one type, the most starred first, and print those with enough stars.
+
+    Without dependents no table is written, and one that an earlier run saved is deleted.
+
+    Args:
+        host: host with loaded data that holds dependents of this type
+        dependent_type: `repository` or `package`
+        min_stars: hide dependents with fewer stars in the terminal
+
+    Returns:
+        path to the exported table, or None without dependents
+    """
+    stored = host.data[host.DATA_KEY_DEPENDENTS][dependent_type]
+    csv_path = os.path.join(host.output_path, CSV_DEPENDENTS % (host.HOST_NAME, host.name, dependent_type))
+    if not stored["is_complete"]:
+        logging.warning("The list of %s dependents is not complete, fetch it with more pages.", dependent_type)
+    if not stored["items"]:
+        logging.warning("No %s dependents to show.", dependent_type)
+        _remove_outdated(csv_path)
+        return None
+
+    df_dependents = pd.DataFrame(stored["items"]).set_index("repository")
+    df_dependents = df_dependents.sort_index().sort_values("stars", ascending=False, kind="stable")  # ties by name
+    df_dependents.to_csv(csv_path)
+    df_dependents.index = df_dependents.index.map(lambda name: host.USER_URL_TEMPLATE % {"user": name})
+    print(tabulate(df_dependents[df_dependents["stars"] >= min_stars], tablefmt="pipe", headers="keys"))
+    return csv_path

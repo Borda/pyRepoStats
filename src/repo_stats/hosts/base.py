@@ -6,8 +6,11 @@ import logging
 import os
 import re
 from abc import abstractmethod
+from dataclasses import asdict
+from datetime import UTC, datetime
 
 from repo_stats.data_io import convert_date, is_in_time_period, load_data, save_data
+from repo_stats.hosts.dependents import Dependent
 
 
 class Host:
@@ -27,6 +30,8 @@ class Host:
     DATA_KEY_SIMPLE = "simple_tickets"
     #: timeline of all comments in the repo
     DATA_KEY_COMMENTS = "comments_timeline"
+    #: repositories that depend on this one, per type of dependents
+    DATA_KEY_DEPENDENTS = "dependents"
     #: define bot users as name pattern
     USER_BOTS = []
     #: OS env. variable for getting Token
@@ -125,6 +130,10 @@ class Host:
     def _fetch_overview(self) -> list[dict]:
         """Download all info from repository screening."""
 
+    @abstractmethod
+    def _fetch_dependents(self, dependent_type: str, max_pages: int) -> tuple[list[Dependent], bool]:
+        """Download the repositories that depend on this one, and tell whether the list is complete."""
+
     def _is_user_bot(self, user: str) -> bool:
         """Allow filter bots from users."""
         return any(u in user for u in self.USER_BOTS)
@@ -155,6 +164,23 @@ class Host:
             save_data(self.data, path_dir=self.output_path, repo_name=self.repo_name, host=self.HOST_NAME)
         # take the saved date
         self.timestamp = self.data.get("updated_at")
+
+    def fetch_dependents(self, dependent_type: str, max_pages: int) -> None:
+        """Download the dependents of one type and store them in the cache, next to the issues and pull requests.
+
+        Args:
+            dependent_type: `repository` or `package`
+            max_pages: number of pages to read at most
+        """
+        dependents, is_complete = self._fetch_dependents(dependent_type, max_pages)
+        # load after the slow download and only then, so that a failed one leaves the cache alone
+        self.data = load_data(path_dir=self.output_path, repo_name=self.repo_name, host=self.HOST_NAME)
+        self.data.setdefault(self.DATA_KEY_DEPENDENTS, {})[dependent_type] = {
+            "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "is_complete": is_complete,
+            "items": [asdict(dependent) for dependent in dependents],
+        }
+        save_data(self.data, path_dir=self.output_path, repo_name=self.repo_name, host=self.HOST_NAME, keep_stamps=True)
 
     def preprocess_data(self) -> None:
         """Some pre-processing of raw data."""

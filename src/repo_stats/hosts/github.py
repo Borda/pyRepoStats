@@ -13,6 +13,7 @@ from requests.exceptions import RequestException
 from tqdm import tqdm
 
 from repo_stats.hosts.base import Host
+from repo_stats.hosts.dependents import Dependent, fetch_dependents
 
 
 class GitHub(Host):
@@ -167,6 +168,10 @@ see https://developer.github.com/v3/#rate-limiting
             raise
 
         return items
+
+    def _fetch_dependents(self, dependent_type: str, max_pages: int) -> tuple[list[Dependent], bool]:
+        """Read the public dependents pages, which need no token."""
+        return fetch_dependents(self.repo_name, dependent_type, max_pages)
 
     def _request_comments(self, issue_number: int) -> list:
         """Request all comments from the issue life-time."""
