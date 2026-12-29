@@ -2,27 +2,43 @@
 
 All notable changes to this project are documented in this file.
 
-## Unreleased
+## [v0.2.1] — 2026-12-28
 
 ### 🌱 Changed
 
-- The README is a short overview. The guide to the repo stats action moved to the documentation site, next to a new page on upgrading from v0.1.7. The input descriptions of the action now state the default title, what a missing package shows, when `history-limit` applies, and that a solid `background` replaces `theme`.
-- Lowest supported versions are now stated, and a CI job runs the tests with them: `pandas` 2.2.2 (2.0 never worked with the required `numpy` 2), `matplotlib` 3.9, `tabulate` 0.9, `tqdm` 4.66, `packaging` 22, `jsonargparse` 4.40 and `requests` 2.32.
-- The commit and the pull request of `publish-stats.yml` name the recorded ISO week, such as `docs: update repo stats 2026/52`.
-- The user summary lists people who only commented, not only those who opened an issue or pull request. Users with equal numbers are sorted by name.
+- Minimum `pandas` raised from 2.0 to 2.2.2. ([#99](https://github.com/Borda/pyRepoStats/pull/99))
+- Stated minimums for `tabulate` 0.9, `matplotlib` 3.9, `tqdm` 4.66 and `packaging` 22. ([#99](https://github.com/Borda/pyRepoStats/pull/99))
+- Stated minimum for `jsonargparse[signatures]`: 4.40. ([#98](https://github.com/Borda/pyRepoStats/pull/98))
+- `requests` is now a declared requirement, with minimum 2.32. It was already installed through `PyGithub`. ([#98](https://github.com/Borda/pyRepoStats/pull/98))
+- The README is a short overview. The guide to the repo stats action moved to the documentation site, next to a new page on upgrading from v0.1.7. The input descriptions of the action now state the default title, what a missing package shows, when `history-limit` applies, and that a solid `background` replaces `theme`. ([#96](https://github.com/Borda/pyRepoStats/pull/96))
+- The commit and the pull request of `publish-stats.yml` name the recorded ISO week, such as `docs: update repo stats 2026/52`. The action reports that week in a new output, `week`. ([#101](https://github.com/Borda/pyRepoStats/pull/101), [#104](https://github.com/Borda/pyRepoStats/pull/104))
+- The exported user summary includes people who only commented, not only those who opened an issue or pull request. ([#97](https://github.com/Borda/pyRepoStats/pull/97))
+- The user summary export sorts users with equal numbers by name. ([#103](https://github.com/Borda/pyRepoStats/pull/103))
+- The `simple_tickets` entries of the cache no longer hold `count_at`. In `comments_timeline`, `count_at` is now the posting date instead of the last edit. ([#97](https://github.com/Borda/pyRepoStats/pull/97))
+- `scrape` waits for the hourly GitHub request limit only when it resets within 60 seconds. If the limit resets later and is reached while item details are fetched, the run ends and saves the finished items; during the first issue and pull request listing the run exits without saving new progress. Keep the `--output_path` folder between runs to continue. A very large repository may need several runs. ([#98](https://github.com/Borda/pyRepoStats/pull/98))
+- `publish-stats.yml` stops with an error when the update branch has an open pull request into another branch, because the run would mix the two histories. Set another `branch` for each branch you run on. ([#99](https://github.com/Borda/pyRepoStats/pull/99))
 
 ### 🔧 Fixed
 
-- `analyze` without a cache names the command to run instead of ending in `KeyError: 'raw_tickets'`.
-- `analyze` works on a repository that has only issues or only pull requests. The columns of the missing type hold zeros, and a timeline without events is skipped with a warning.
-- When no user reaches `--min_contribution`, the timeline CSV is still saved and the figure is skipped with a warning. Before, the run stopped with an error.
-- A comment counts on the day it was posted. Before, an edit could move it into or out of the `--date_from` / `--date_to` window.
-- Issues of a repository with `pull` in its name are no longer counted as pull requests.
-- `scrape` saves the finished items when a request times out or fails, and the next run fetches only the unfinished ones. One failed item no longer stops the others. After three connection failures in a row, or at a request limit that takes more than a minute to reset, the run stops asking and saves what it has. v0.2.0 waited up to an hour for the reset with nothing saved.
-- An interruption while the cache is saved no longer leaves a broken file; the old cache stays in place.
-- `--print_config` shows `**********` instead of the value of `--auth_token`.
-- `publish-stats.yml` ignores an update branch that is left over from a merged or closed pull request, so it no longer brings back old numbers. It stops with an error when the update branch has an open pull request into another branch, because the run would mix the two histories. Set another `branch` for each branch you run on.
-- `publish-stats.yml` accepts other spellings of `output`, such as `assets//repo-stats.svg`, without losing the history that waits in the pull request.
+- `analyze` without a cache names the command to run instead of ending in `KeyError: 'raw_tickets'`. ([#97](https://github.com/Borda/pyRepoStats/pull/97))
+- `analyze` works on a repository that has only issues or only pull requests. The columns of the missing type hold zeros, and a timeline without events is skipped with a warning. ([#97](https://github.com/Borda/pyRepoStats/pull/97))
+- When no user reaches `--min_contribution`, the timeline CSV is still saved and the figure is skipped with a warning. Before, the run stopped with an error. ([#97](https://github.com/Borda/pyRepoStats/pull/97))
+- A comment counts on the day it was posted. Before, an edit could move it into or out of the `--date_from` / `--date_to` window. ([#97](https://github.com/Borda/pyRepoStats/pull/97))
+- Issues of a repository with `pull` in its name are no longer counted as pull requests. ([#97](https://github.com/Borda/pyRepoStats/pull/97))
+- `scrape` saves the finished items when a request for item details times out or fails, and the next run fetches only the unfinished ones. One failed item no longer stops the others. After three connection or server failures in a row the run stops and saves what it has. ([#98](https://github.com/Borda/pyRepoStats/pull/98))
+- An interruption while the cache is saved no longer leaves a broken file; the old cache stays in place. ([#98](https://github.com/Borda/pyRepoStats/pull/98))
+- `publish-stats.yml` ignores an update branch that is left over from a merged or closed pull request, so it no longer brings back old numbers. ([#99](https://github.com/Borda/pyRepoStats/pull/99))
+- `publish-stats.yml` accepts other spellings of `output`, such as `assets//repo-stats.svg`, without losing the history that waits in the pull request. ([#99](https://github.com/Borda/pyRepoStats/pull/99))
+- When no update is pending, `publish-stats.yml` continues from the newest file on the branch it runs on, not from the commit that started the run, so a late or repeated run no longer drops history that was merged in the meantime. ([#104](https://github.com/Borda/pyRepoStats/pull/104))
+- `publish-stats.yml` reads `output` as a file name, not as a Git pattern, so a name such as `:stats.svg` no longer stages another file. It now refuses a path with a comma, a newline or trailing white space. ([#104](https://github.com/Borda/pyRepoStats/pull/104))
+- Two comments by one user on one issue or pull request in the same second are counted as two. Some comments cached by an older version count this way only after their item is fetched again. ([#103](https://github.com/Borda/pyRepoStats/pull/103))
+- When a run has too little data to write a user comment table or figure, `analyze` deletes the one an earlier run saved under the same name, so an old report no longer passes for a current one. ([#103](https://github.com/Borda/pyRepoStats/pull/103))
+- The documentation is corrected on what the user comment charts show and on how PyPI days without a download row are counted. ([#104](https://github.com/Borda/pyRepoStats/pull/104))
+
+### 🔒 Security
+
+- `--print_config` shows `**********` instead of the value of `--auth_token`. ([#98](https://github.com/Borda/pyRepoStats/pull/98))
+- A fix for a medium-severity problem; details withheld, report privately. ([#102](https://github.com/Borda/pyRepoStats/pull/102))
 
 ## [v0.2.0] — 2026-12-28
 
