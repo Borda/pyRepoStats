@@ -8,10 +8,13 @@ from typing import Literal
 
 import matplotlib.pyplot as plt
 import pandas as pd
-from jsonargparse.typing import SecretStr
+from jsonargparse.typing import NonNegativeInt, PositiveInt, SecretStr
 
 from repo_stats.hosts import GitHub
-from repo_stats.report import print_users_summary, show_user_comments
+from repo_stats.hosts.dependents import Dependent, IncompleteDependentsError
+from repo_stats.hosts.ecosystems import INDEX_NAME, combine_dependents, fetch_indexed_dependents
+from repo_stats.metrics.common import MetricsError
+from repo_stats.report import print_users_summary, save_partial_dependents, show_dependents, show_user_comments
 from repo_stats.stats import DATETIME_FREQ
 
 PATH_ROOT = os.path.dirname(os.path.dirname(__file__))
@@ -123,3 +126,60 @@ def analyze(
     # at the end show all figures
     if SHOW_FIGURES:
         plt.show()
+
+
+def _fetch_indexed(github_repo: str, dependent_type: str, max_pages: int | None) -> list[Dependent]:
+    """Read the second source, which the run can do without."""
+    try:
+        return fetch_indexed_dependents(github_repo, dependent_type, max_pages)
+    except IncompleteDependentsError:
+        raise
+    except MetricsError as error:
+        logging.warning("Reading %s failed, its %s dependents are missing: %s", INDEX_NAME, dependent_type, error)
+        return []
+
+
+def dependents(
+    github_repo: str,
+    output_path: str = PATH_ROOT,
+    type: Literal["repository", "package", "all"] = "repository",
+    min_stars: NonNegativeInt = 0,
+    max_pages: PositiveInt | None = None,
+) -> None:
+    """List what depends on a repository, with stars and forks, from its public GitHub page and ecosyste.ms.
+
+    Args:
+        github_repo: GitHub repository in format <owner>/<name>.
+        output_path: Path to output directory.
+        type: Type of dependents to list.
+        min_stars: Hide dependents with fewer stars in the printed table.
+        max_pages: Number of pages to read at most for each type and source; all by default.
+
+    """
+    host = GitHub(repo_name=github_repo, output_path=output_path, resolve_auth=False)
+    for name in ["repository", "package"] if type == "all" else [type]:
+        indexed: list[Dependent] = []
+        try:
+            indexed = _fetch_indexed(github_repo, name, max_pages)
+            listed = host.fetch_dependents(name, max_pages=max_pages)
+        except IncompleteDependentsError as error:
+            found = combine_dependents(error.found, indexed)
+            path = save_partial_dependents(host, name, found)
+            raise SystemExit(
+                f"Reading the {name} dependents ended early, the {len(found)} read so far are in {path}: {error}"
+            ) from error
+        except MetricsError as error:
+            raise SystemExit(f"Reading the {name} dependents failed, no table of them was saved: {error}") from error
+        found = combine_dependents(listed.dependents, indexed)
+        show_dependents(host, name, found, min_stars=min_stars)
+        logging.info("GitHub lists %s of them, %s lists %s.", len(listed.dependents), INDEX_NAME, len(indexed))
+        if not listed.is_complete:
+            logging.warning("GitHub lists more %s dependents, raise --max_pages to read them.", name)
+        elif listed.total and listed.total > len(listed.dependents):
+            logging.warning(
+                "GitHub counts %s %s dependents, but its pages list %s entries from %s repositories.",
+                f"{listed.total:,}",
+                name,
+                f"{listed.entry_count:,}",
+                f"{len(listed.dependents):,}",
+            )

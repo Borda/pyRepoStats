@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### 🚀 Added
+
+- `repostat dependents` lists the repositories or packages that depend on a project, with their stars and forks, as a table and a CSV. It joins the lists of GitHub and ecosyste.ms. ([#107](https://github.com/Borda/pyRepoStats/pull/107))
+
 ### ⚠️ Breaking Changes
 
 - Python imports only, the command line is unchanged: `repo_stats.host` and `repo_stats.github` are now the package `repo_stats.hosts`, which exports `Host` and `GitHub`. The methods `Host.print_users_summary` and `Host.show_user_comments` are functions of `repo_stats.report` that take the host as first argument, and the file name templates `CSV_USERS_SUMMARY`, `CSV_USER_COMMENTS` and `PDF_USER_COMMENTS` moved there with them. ([#100](https://github.com/Borda/pyRepoStats/pull/100))

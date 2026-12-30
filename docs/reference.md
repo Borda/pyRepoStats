@@ -10,6 +10,8 @@ Everything lands in `--output_path`:
 | `github_<owner>-<repo>_users-summary.csv`                     | per-user table                        |
 | `github_<owner>-<repo>_user-comments_freq_<F>_type_<T>.csv`   | timeline table                        |
 | `github_<owner>-<repo>_user-comments_freq_<F>_type_<T>.<ext>` | timeline figure (`pdf`, `png`, `svg`) |
+| `github_<owner>-<repo>_dependents_<type>.csv`                 | dependents with stars, forks, source  |
+| `github_<owner>-<repo>_dependents_<type>_partial.csv`         | the same from a run that ended early  |
 
 ## Environment variables
 

@@ -8,6 +8,7 @@ import re
 from abc import abstractmethod
 
 from repo_stats.data_io import convert_date, is_in_time_period, load_data, save_data
+from repo_stats.hosts.dependents import DependentsList
 
 
 class Host:
@@ -124,6 +125,18 @@ class Host:
     @abstractmethod
     def _fetch_overview(self) -> list[dict]:
         """Download all info from repository screening."""
+
+    @abstractmethod
+    def fetch_dependents(self, dependent_type: str, max_pages: int | None) -> DependentsList:
+        """Download the repositories that depend on this one.
+
+        Args:
+            dependent_type: `repository` or `package`
+            max_pages: number of pages to read at most, all when None
+
+        Returns:
+            the repositories, whether the list was read to its end, and the counts
+        """
 
     def _is_user_bot(self, user: str) -> bool:
         """Allow filter bots from users."""

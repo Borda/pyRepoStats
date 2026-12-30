@@ -12,6 +12,7 @@ import pytest
 from repo_stats.__main__ import cli_main, commands
 from repo_stats.cli import analyze
 from repo_stats.data_io import convert_date
+from repo_stats.hosts.dependents import DependentsList
 from repo_stats.visual import draw_comments_timeline
 
 
@@ -58,6 +59,7 @@ def test_importing_cli_keeps_caller_display_setting():
         ("--help", "Scrape repository data from GitHub."),
         ("--help", "Analyze repository data."),
         ("analyze --help", "Define beginning time period."),
+        ("dependents --help", "Number of pages to read at most for each type and source"),
     ],
 )
 def test_help_describes_commands_and_options(cli_args, description, capsys):
@@ -146,6 +148,22 @@ def test_offline_analysis_does_not_read_gh_credentials(run, which_mock, temp_out
         monkeypatch.delenv(name, raising=False)
     analyze("Borda/pyRepoStats", output_path=temp_output_with_cache)
     run.assert_not_called()
+
+
+@mock.patch("repo_stats.cli.fetch_indexed_dependents", new=mock.Mock(return_value=[]))
+@mock.patch("repo_stats.cli.GitHub", autospec=True)
+def test_dependents_command_passes_options(github, tmp_path):
+    """The command line reaches the host with both types and the page limit, and asks for no token."""
+    host = github.return_value
+    host.configure_mock(HOST_NAME="github", output_path=str(tmp_path), repo_name="o/r")
+    host.name = "o-r"
+    host.fetch_dependents.return_value = DependentsList([], is_complete=True)
+    run_cli(f"dependents o/r --output_path {tmp_path} --type all --max_pages 2")
+    assert github.call_args.kwargs["resolve_auth"] is False
+    assert host.fetch_dependents.call_args_list == [
+        mock.call("repository", max_pages=2),
+        mock.call("package", max_pages=2),
+    ]
 
 
 def test_unknown_timeline_option_is_refused(temp_output_with_cache, capsys):
