@@ -153,7 +153,7 @@ def test_offline_analysis_does_not_read_gh_credentials(run, which_mock, temp_out
 @mock.patch("repo_stats.cli.fetch_indexed_dependents", new=mock.Mock(return_value=[]))
 @mock.patch("repo_stats.cli.GitHub", autospec=True)
 def test_dependents_command_passes_options(github, tmp_path):
-    """The command line reaches the host with both types and the page limit, and asks for no token."""
+    """The command line reaches the host with both types and the page limit, without a token or a code search."""
     host = github.return_value
     host.configure_mock(HOST_NAME="github", output_path=str(tmp_path), repo_name="o/r")
     host.name = "o-r"
@@ -164,6 +164,7 @@ def test_dependents_command_passes_options(github, tmp_path):
         mock.call("repository", max_pages=2),
         mock.call("package", max_pages=2),
     ]
+    host.search_dependents.assert_not_called()
 
 
 def test_unknown_timeline_option_is_refused(temp_output_with_cache, capsys):

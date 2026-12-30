@@ -11,8 +11,14 @@ import pandas as pd
 from jsonargparse.typing import NonNegativeInt, PositiveInt, SecretStr
 
 from repo_stats.hosts import GitHub
-from repo_stats.hosts.dependents import Dependent, IncompleteDependentsError
-from repo_stats.hosts.ecosystems import INDEX_NAME, combine_dependents, fetch_indexed_dependents
+from repo_stats.hosts.code_search import SEARCH_NAME
+from repo_stats.hosts.dependents import Dependent, DependentsList, IncompleteDependentsError
+from repo_stats.hosts.ecosystems import (
+    INDEX_NAME,
+    combine_dependents,
+    fetch_indexed_dependents,
+    fetch_python_packages,
+)
 from repo_stats.metrics.common import MetricsError
 from repo_stats.report import print_users_summary, save_partial_dependents, show_dependents, show_user_comments
 from repo_stats.stats import DATETIME_FREQ
@@ -139,12 +145,25 @@ def _fetch_indexed(github_repo: str, dependent_type: str, max_pages: int | None)
         return []
 
 
+def _find_packages(github_repo: str) -> list[str]:
+    """Read what to search the code for; without a name the run goes on with the other sources."""
+    try:
+        packages = fetch_python_packages(github_repo)
+    except MetricsError as error:
+        logging.warning("Reading the package names from %s failed, no %s: %s", INDEX_NAME, SEARCH_NAME, error)
+        return []
+    if not packages:
+        logging.warning("%s knows no Python package of %s, no %s.", INDEX_NAME, github_repo, SEARCH_NAME)
+    return packages
+
+
 def dependents(
     github_repo: str,
     output_path: str = PATH_ROOT,
     type: Literal["repository", "package", "all"] = "repository",
     min_stars: NonNegativeInt = 0,
     max_pages: PositiveInt | None = None,
+    code_search: bool = False,
 ) -> None:
     """List what depends on a repository, with stars and forks, from its public GitHub page and ecosyste.ms.
 
@@ -154,25 +173,40 @@ def dependents(
         type: Type of dependents to list.
         min_stars: Hide dependents with fewer stars in the printed table.
         max_pages: Number of pages to read at most for each type and source; all by default.
+        code_search: Also search the public code on GitHub for repositories that require the Python packages of the
+            project; needs a GitHub token and many minutes.
 
     """
-    host = GitHub(repo_name=github_repo, output_path=output_path, resolve_auth=False)
+    host = GitHub(repo_name=github_repo, output_path=output_path, resolve_auth=code_search)
+    if code_search and type == "package":
+        raise SystemExit("--code_search finds repositories only, use it with --type repository or all.")
+    if code_search and not host.auth_token:
+        raise SystemExit("--code_search needs a GitHub token: run `gh auth login` or set `GH_API_TOKEN`.")
+    packages = _find_packages(github_repo) if code_search else []
     for name in ["repository", "package"] if type == "all" else [type]:
         indexed: list[Dependent] = []
+        listed = DependentsList([], is_complete=False)
+        searched: list[Dependent] = []
         try:
             indexed = _fetch_indexed(github_repo, name, max_pages)
             listed = host.fetch_dependents(name, max_pages=max_pages)
+            if packages and name == "repository":
+                searched = host.search_dependents(packages, max_pages=max_pages)
         except IncompleteDependentsError as error:
-            found = combine_dependents(error.found, indexed)
+            found = combine_dependents(listed.dependents, error.found, indexed)
+            if not found:
+                raise SystemExit(f"Reading the {name} dependents ended early, none were read: {error}") from error
             path = save_partial_dependents(host, name, found)
             raise SystemExit(
                 f"Reading the {name} dependents ended early, the {len(found)} read so far are in {path}: {error}"
             ) from error
         except MetricsError as error:
             raise SystemExit(f"Reading the {name} dependents failed, no table of them was saved: {error}") from error
-        found = combine_dependents(listed.dependents, indexed)
+        found = combine_dependents(listed.dependents, searched, indexed)
         show_dependents(host, name, found, min_stars=min_stars)
         logging.info("GitHub lists %s of them, %s lists %s.", len(listed.dependents), INDEX_NAME, len(indexed))
+        if packages and name == "repository":
+            logging.info("The %s for %s found %s of them.", SEARCH_NAME, ", ".join(packages), len(searched))
         if not listed.is_complete:
             logging.warning("GitHub lists more %s dependents, raise --max_pages to read them.", name)
         elif listed.total and listed.total > len(listed.dependents):

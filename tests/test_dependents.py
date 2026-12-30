@@ -227,7 +227,7 @@ def test_second_source_adds_what_github_does_not_list(get, dependent_type, tmp_p
         "repository": ["big/app", "new/one", "other/lib"],
         "stars": [1234, 50, 7],
         "forks": [56, 1, 0],
-        "source": ["both", "ecosyste.ms", "GitHub"],
+        "source": ["GitHub + ecosyste.ms", "ecosyste.ms", "GitHub"],
     }
 
 

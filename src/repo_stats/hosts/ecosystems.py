@@ -4,7 +4,7 @@ import json
 import logging
 from collections.abc import Iterator
 from dataclasses import replace
-from itertools import count
+from itertools import chain, count
 from urllib.parse import quote, urlencode
 
 from tqdm import tqdm
@@ -61,13 +61,35 @@ def _list_dependents(requester: Requester, package: dict, dependent_type: str, m
     return (row["repo_metadata"] for row in rows if row["repo_metadata"])  # a package may have no repository
 
 
-def _list_packages(requester: Requester, repo_name: str, dependent_type: str) -> list[dict]:
-    """Find the packages that name the repository as their source and have dependents."""
-    count_key = "dependent_repos_count" if dependent_type == "repository" else "dependent_packages_count"
+def _list_packages(requester: Requester, repo_name: str) -> Iterator[dict]:
+    """Find the packages that name the repository as their source."""
     url = f"{PACKAGES_API}/packages/lookup"
     source_url = f"{GITHUB_WEB}/{check_repository(repo_name)}"
-    packages = _read_list(requester, url, _LOOKUP_SIZE, None, repository_url=source_url, compact="true")
-    return [package for package in packages if package[count_key]]
+    return _read_list(requester, url, _LOOKUP_SIZE, None, repository_url=source_url, compact="true")
+
+
+def fetch_python_packages(repo_name: str) -> list[str]:
+    """Read the names of the Python packages that name the repository as their source.
+
+    Args:
+        repo_name: GitHub repository as `owner/name`
+
+    Returns:
+        the names, each once, also when PyPI and conda both have the package
+
+    Raises:
+        MetricsError: If the index cannot be read.
+    """
+    try:
+        return sorted(
+            {
+                package["name"].lower()
+                for package in _list_packages(Requester(), repo_name)
+                if package["ecosystem"] in ("pypi", "conda")
+            }
+        )
+    except (KeyError, TypeError, AttributeError) as error:
+        raise MetricsError(f"an answer of {INDEX_NAME} has an unknown layout") from error
 
 
 def fetch_indexed_dependents(repo_name: str, dependent_type: str, max_pages: int | None) -> list[Dependent]:
@@ -86,9 +108,12 @@ def fetch_indexed_dependents(repo_name: str, dependent_type: str, max_pages: int
         IncompleteDependentsError: If the user stops the run after some entries.
     """
     requester = Requester()
+    count_key = "dependent_repos_count" if dependent_type == "repository" else "dependent_packages_count"
     found: dict[str, Dependent] = {}
     try:
-        for package in _list_packages(requester, repo_name, dependent_type):
+        for package in _list_packages(requester, repo_name):
+            if not package[count_key]:
+                continue
             logging.info("Reading dependents of the %s package %s", package["ecosystem"], package["name"])
             for row in _list_dependents(requester, package, dependent_type, max_pages):
                 if not row["html_url"].startswith(f"{GITHUB_WEB}/"):
@@ -109,16 +134,17 @@ def fetch_indexed_dependents(repo_name: str, dependent_type: str, max_pages: int
     return list(found.values())
 
 
-def combine_dependents(listed: list[Dependent], indexed: list[Dependent]) -> list[Dependent]:
-    """Join the lists of GitHub and of the index; GitHub's numbers win, because they are current.
+def combine_dependents(*sources: list[Dependent]) -> list[Dependent]:
+    """Join the lists of several sources; the numbers of the first one that has the repository win.
 
     >>> listed = [Dependent("a/a", 5, 1), Dependent("b/b", 0, 0)]
     >>> indexed = [Dependent("A/a", 3, 1, "ecosyste.ms"), Dependent("c/c", 2, 0, "ecosyste.ms")]
     >>> [(item.repository, item.stars, item.source) for item in combine_dependents(listed, indexed)]
-    [('a/a', 5, 'both'), ('b/b', 0, 'GitHub'), ('c/c', 2, 'ecosyste.ms')]
+    [('a/a', 5, 'GitHub + ecosyste.ms'), ('b/b', 0, 'GitHub'), ('c/c', 2, 'ecosyste.ms')]
     """
-    indexed_names = {item.repository.lower() for item in indexed}
-    listed_names = {item.repository.lower() for item in listed}
-    return [replace(item, source="both") if item.repository.lower() in indexed_names else item for item in listed] + [
-        item for item in indexed if item.repository.lower() not in listed_names
-    ]
+    joined: dict[str, Dependent] = {}
+    for item in chain(*sources):
+        known = joined.setdefault(item.repository.lower(), item)
+        if known is not item:
+            joined[item.repository.lower()] = replace(known, source=f"{known.source} + {item.source}")
+    return list(joined.values())
