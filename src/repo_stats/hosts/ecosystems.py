@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from collections.abc import Iterator
 from dataclasses import replace
 from itertools import chain, count
@@ -75,21 +76,20 @@ def fetch_python_packages(repo_name: str) -> list[str]:
         repo_name: GitHub repository as `owner/name`
 
     Returns:
-        the names, each once, also when PyPI and conda both have the package
+        the names, each once, also when PyPI and conda both have the package or write `-` and `_` differently
 
     Raises:
         MetricsError: If the index cannot be read.
     """
     try:
-        return sorted(
-            {
-                package["name"].lower()
-                for package in _list_packages(Requester(), repo_name)
-                if package["ecosystem"] in ("pypi", "conda")
-            }
-        )
+        names = {
+            re.sub(r"[-_.]+", "-", package["name"].lower()): package["name"].lower()
+            for package in _list_packages(Requester(), repo_name)
+            if package["ecosystem"] in ("pypi", "conda")
+        }
     except (KeyError, TypeError, AttributeError) as error:
         raise MetricsError(f"an answer of {INDEX_NAME} has an unknown layout") from error
+    return sorted(names.values())
 
 
 def fetch_indexed_dependents(repo_name: str, dependent_type: str, max_pages: int | None) -> list[Dependent]:
@@ -105,7 +105,7 @@ def fetch_indexed_dependents(repo_name: str, dependent_type: str, max_pages: int
 
     Raises:
         MetricsError: If the index cannot be read.
-        IncompleteDependentsError: If the user stops the run after some entries.
+        IncompleteDependentsError: If the user stops the run.
     """
     requester = Requester()
     count_key = "dependent_repos_count" if dependent_type == "repository" else "dependent_packages_count"
@@ -128,8 +128,6 @@ def fetch_indexed_dependents(repo_name: str, dependent_type: str, max_pages: int
     except (KeyError, TypeError, AttributeError) as error:
         raise MetricsError(f"an answer of {INDEX_NAME} has an unknown layout") from error
     except KeyboardInterrupt as error:
-        if not found:
-            raise
         raise IncompleteDependentsError(STOPPED_BY_USER, list(found.values())) from error
     return list(found.values())
 

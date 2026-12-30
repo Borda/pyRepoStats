@@ -263,6 +263,7 @@ def test_unreadable_second_source_leaves_list_of_github(get, answer, tmp_path, c
     ("stop_at", "saved"),
     [
         pytest.param("dependents_after", ["big/app", "new/one", "small/tool"], id="while-reading-github"),
+        pytest.param("dependent_type=PACKAGE", ["Big/App", "new/one"], id="before-first-github-page"),
         pytest.param("per_page=100&page=2", ["Big/App", "new/one"], id="while-reading-index"),
     ],
 )

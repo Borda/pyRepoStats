@@ -59,7 +59,7 @@ def test_importing_cli_keeps_caller_display_setting():
         ("--help", "Scrape repository data from GitHub."),
         ("--help", "Analyze repository data."),
         ("analyze --help", "Define beginning time period."),
-        ("dependents --help", "Number of pages to read at most for each type and source"),
+        ("dependents --help", "Number of pages to read at most for each type, source and package"),
     ],
 )
 def test_help_describes_commands_and_options(cli_args, description, capsys):

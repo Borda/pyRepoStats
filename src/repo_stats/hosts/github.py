@@ -174,6 +174,10 @@ see https://developer.github.com/v3/#rate-limiting
         """Read the public dependents pages, which need no token."""
         return fetch_dependents(self.repo_name, dependent_type, max_pages)
 
+    def check_token(self) -> None:
+        """Send one request that costs nothing, so that a refused token does not end a long run."""
+        self.github_client.get_rate_limit()
+
     def search_dependents(self, packages: list[str], max_pages: int | None) -> list[Dependent]:
         """Search public code for repositories that require one of the Python packages; this needs a token."""
         return search_dependents(self.github_client.requester, self.repo_name, packages, max_pages)

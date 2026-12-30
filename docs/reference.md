@@ -13,6 +13,8 @@ Everything lands in `--output_path`:
 | `github_<owner>-<repo>_dependents_<type>.csv`                 | dependents with stars, forks, source  |
 | `github_<owner>-<repo>_dependents_<type>_partial.csv`         | the same from a run that ended early  |
 
+The `source` column of the dependents names every list that has the entry, joined with `+`: `GitHub`, `code search` and `ecosyste.ms`.
+
 ## Environment variables
 
 | Variable                   | Effect                                                                        |

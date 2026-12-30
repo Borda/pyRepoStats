@@ -5,6 +5,7 @@ import re
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from json import JSONDecodeError
 
 from github import GithubException, RateLimitExceededException
 from github.Requester import Requester
@@ -36,9 +37,9 @@ _MAX_RESULTS = 1000
 #: GitHub searches only files below 384 KB
 _MAX_FILE_SIZE = 384 * 1024
 _REPOSITORIES_QUERY = (
-    "query($ids: [ID!]!) {nodes(ids: $ids) {... on Repository {nameWithOwner stargazerCount forkCount}}}"
+    "query($ids: [ID!]!) {nodes(ids: $ids) {... on Repository {nameWithOwner isPrivate stargazerCount forkCount}}}"
 )
-_COMMENT = re.compile(r"(^|\s)#.*")
+_COMMENT = re.compile(r"(^|[\s\[(,])#.*")
 #: settings of a project file that name packages without requiring them
 _OTHER_SETTING = re.compile(r"\s*(module|keywords|known[-_][\w-]+)\s*=")
 
@@ -74,9 +75,10 @@ def _spellings(package: str) -> list[str]:
     """List how a requirement may write the name; the search tells `-` from `_`, but pip does not.
 
     >>> _spellings("My.pkg_name"), _spellings("tool")
-    (['my-pkg-name', 'my_pkg_name'], ['tool'])
+    (['my-pkg-name', 'my.pkg_name', 'my_pkg_name'], ['tool'])
     """
-    return sorted({re.sub(r"[-_.]+", separator, package).lower() for separator in "-_"})
+    name = package.lower()
+    return sorted({name, *(re.sub(r"[-_.]+", separator, name) for separator in "-_")})
 
 
 def is_required(package: str, path: str, fragment: str) -> bool:
@@ -98,16 +100,18 @@ def is_required(package: str, path: str, fragment: str) -> bool:
         False
     """
     name = r"[-_.]+".join(re.escape(part) for part in re.split(r"[-_.]+", package))
-    named = rf"{name}\s*(\[[^\]]*\])?\s*"
-    # an item of a list; a plain `key = "value"` is no requirement, but for example the name of the project
-    patterns = [rf"""(?<![=:])(?<![=:]\s)(["']){named}(\1|[=<>!~;@])"""]
-    if path.endswith((".toml", "Pipfile")):
-        patterns.append(rf"""^\s*["']?{name}["']?\s*=\s*(["'][\^~=<>!*\d]|\{{)""")
-    elif not path.endswith(".py"):
-        patterns.append(rf"^\s*(-\s+)?([\w.-]+::)?{named}([=<>!~;@]|$)")
-    if re.search(rf"""["']{name}\.\*""", fragment, re.IGNORECASE):  # a list of modules, as for a type checker
-        return False
+    named = rf"{name}\s*(\[[^\]]*\]\s*)?"
     lines = [_COMMENT.sub("", line) for line in fragment.splitlines() if not _OTHER_SETTING.match(line)]
+    # an item of a list; a key, or a plain value such as the name of the project, is no requirement
+    item = rf"""(^|[^\s=:])\s*(["']){named}"""
+    patterns = [rf"{item}[(=<>!~;@]"]
+    if not any(re.search(rf"""["']{name}\.\*""", line, re.IGNORECASE) for line in lines):  # modules of a type checker
+        patterns.append(rf"{item}\2(?!\s*[=:])")
+    if path.endswith((".toml", "Pipfile")):
+        patterns.append(rf"""^\s*["']?{name}["']?\s*=\s*(["'][\^~=<>!*\d]|\[?\s*\{{)""")
+    elif not path.endswith(".py"):
+        version = r"[(=<>!~;@\d]" if path.endswith((".yml", ".yaml")) else r"[(=<>!~;@]"  # conda allows `name 1.2`
+        patterns.append(rf"^\s*(-\s+|install_requires\s*=\s*)?([\w.-]+::)?{named}({version}|$)")
     return any(re.search(pattern, line, re.IGNORECASE) for pattern in patterns for line in lines)
 
 
@@ -116,15 +120,18 @@ def _request(requester: Requester, verb: str, url: str, **content: dict) -> dict
     for wait in (*_RETRY_WAITS, None):
         try:
             return requester.requestJsonAndCheck(verb, url, **content)[1]
-        except (RateLimitExceededException, RequestException) as error:
-            if wait is None:
+        except (GithubException, RequestException, JSONDecodeError) as error:
+            is_final = isinstance(error, GithubException) and not (
+                isinstance(error, RateLimitExceededException) or error.status == 429
+            )
+            if is_final or wait is None:
                 raise
             logging.warning("The %s was interrupted: %s; next attempt in %s seconds", SEARCH_NAME, _name(error), wait)
             time.sleep(wait)
     raise AssertionError  # pragma: no cover
 
 
-def _name(error: GithubException | RequestException) -> str:
+def _name(error: Exception) -> str:
     """Describe a failure without its text, which may hold the whole answer."""
     return f"HTTP {error.status}" if isinstance(error, GithubException) else type(error).__name__
 
@@ -153,15 +160,18 @@ def _search_files(requester: Requester, package: str, max_pages: int | None) -> 
                 answer = _request_search(requester, search.query, page)
                 page_count += 1
                 progress.update()
+                if answer["incomplete_results"]:
+                    logging.warning("GitHub ran out of time, some files may be missing: %s", search.query)
                 yield answer["items"]
                 total = check_number(answer["total_count"], "total_count")
                 parts = search.split() if total > _MAX_RESULTS else []
                 if parts:
                     searches += reversed(parts)
                     break
-                if page == 1 and total > _MAX_RESULTS:  # the files have the same size
+                # the count may change from page to page, so a lower one does not end the reading
+                last_page = max(last_page, -(-min(total, _MAX_RESULTS) // _PAGE_SIZE))
+                if page == last_page and total > _MAX_RESULTS:  # the files have the same size
                     logging.warning("GitHub shows only %s of %s files: %s", _MAX_RESULTS, total, search.query)
-                last_page = -(-min(total, _MAX_RESULTS) // _PAGE_SIZE)
                 page += 1
 
 
@@ -170,6 +180,8 @@ def _fetch_repositories(requester: Requester, node_ids: list[str]) -> list[Depen
     # not `graphql_query`, which fails for all when one repository was deleted since the search saw it
     body = {"query": _REPOSITORIES_QUERY, "variables": {"ids": node_ids}}
     answer = _request(requester, "POST", requester.graphql_url, input=body)
+    if problems := {error.get("type") for error in answer.get("errors", [])} - {"NOT_FOUND"}:
+        logging.warning("GitHub did not give all repositories that the %s found: %s", SEARCH_NAME, problems)
     return [
         Dependent(
             repository=check_repository(node["nameWithOwner"]),
@@ -178,7 +190,7 @@ def _fetch_repositories(requester: Requester, node_ids: list[str]) -> list[Depen
             source=SEARCH_NAME,
         )
         for node in answer["data"]["nodes"]
-        if node
+        if node and node["isPrivate"] is False  # it may have changed since the search saw it
     ]
 
 
@@ -198,8 +210,6 @@ def search_dependents(
 ) -> list[Dependent]:
     """Find the public repositories with a file that requires one of the packages.
 
-    When GitHub refuses a request, the search ends with a warning and gives what it found by then.
-
     Args:
         requester: connection to the GitHub API, with a token
         repo_name: repository of the packages as `owner/name`, left out of the result
@@ -210,7 +220,7 @@ def search_dependents(
         the repositories without repetition
 
     Raises:
-        IncompleteDependentsError: If the user stops the search.
+        IncompleteDependentsError: If a request fails, also after some waiting, or the user stops the search.
     """
     found: dict[str, Dependent] = {}
     seen: set[str] = set()
@@ -222,17 +232,16 @@ def search_dependents(
                     continue
                 found.update((item.repository.lower(), item) for item in _fetch_repositories(requester, new))
                 seen.update(new)
-    except (GithubException, RequestException) as error:
-        _warn_about_end(_name(error))
-    except (KeyError, TypeError, AttributeError, MetricsError):
-        _warn_about_end("an answer has an unknown layout")
     except KeyboardInterrupt as error:
-        found.pop(repo_name.lower(), None)
-        raise IncompleteDependentsError(STOPPED_BY_USER, list(found.values())) from error
-    found.pop(repo_name.lower(), None)
-    return list(found.values())
+        raise IncompleteDependentsError(STOPPED_BY_USER, _without(found, repo_name)) from error
+    except (GithubException, RequestException, JSONDecodeError) as error:
+        raise IncompleteDependentsError(f"{SEARCH_NAME}: {_name(error)}", _without(found, repo_name)) from error
+    except (KeyError, TypeError, AttributeError, MetricsError) as error:
+        reason = f"{SEARCH_NAME}: an answer has an unknown layout"
+        raise IncompleteDependentsError(reason, _without(found, repo_name)) from error
+    return _without(found, repo_name)
 
 
-def _warn_about_end(reason: str) -> None:
-    """Say that the search is not complete."""
-    logging.warning("The %s ended early, some of its dependents are missing: %s", SEARCH_NAME, reason)
+def _without(found: dict[str, Dependent], repo_name: str) -> list[Dependent]:
+    """Leave out the project itself, which may require its own package for its extras."""
+    return [item for name, item in found.items() if name != repo_name.lower()]
