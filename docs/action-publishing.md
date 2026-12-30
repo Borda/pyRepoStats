@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v0.2.1
+    uses: Borda/pyRepoStats/.github/workflows/publish-stats.yml@v0.3.0
     with:
       package: <PyPI project name> # optional
 ```
@@ -61,7 +61,7 @@ git push origin repo-stats
         with:
           ref: repo-stats
       - id: stats
-        uses: Borda/pyRepoStats@v0.2.1
+        uses: Borda/pyRepoStats@v0.3.0
         with:
           output: repo-stats.svg
 ```
@@ -92,7 +92,7 @@ jobs:
       - id: sha
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - id: stats
-        uses: Borda/pyRepoStats@v0.2.1
+        uses: Borda/pyRepoStats@v0.3.0
         with:
           output: ${{ env.SVG }}
       - if: steps.stats.outputs.changed == 'true'
