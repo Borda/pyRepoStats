@@ -255,7 +255,7 @@ def fetch_dependents(repo_name: str, dependent_type: str, max_pages: int | None)
             if url in visited:
                 raise MetricsError("the GitHub dependents pages link in a circle")
     except (MetricsError, KeyboardInterrupt) as error:
-        if not found:
+        if not found and isinstance(error, MetricsError):
             raise
         raise IncompleteDependentsError(str(error) or STOPPED_BY_USER, list(found.values())) from error
     return DependentsList(list(found.values()), url is None, entry_count, total)

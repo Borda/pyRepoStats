@@ -13,7 +13,8 @@ from requests.exceptions import RequestException
 from tqdm import tqdm
 
 from repo_stats.hosts.base import Host
-from repo_stats.hosts.dependents import DependentsList, fetch_dependents
+from repo_stats.hosts.code_search import search_dependents
+from repo_stats.hosts.dependents import Dependent, DependentsList, fetch_dependents
 
 
 class GitHub(Host):
@@ -172,6 +173,14 @@ see https://developer.github.com/v3/#rate-limiting
     def fetch_dependents(self, dependent_type: str, max_pages: int | None) -> DependentsList:
         """Read the public dependents pages, which need no token."""
         return fetch_dependents(self.repo_name, dependent_type, max_pages)
+
+    def check_token(self) -> None:
+        """Send one request that costs nothing, so that a refused token does not end a long run."""
+        self.github_client.get_rate_limit()
+
+    def search_dependents(self, packages: list[str], max_pages: int | None) -> list[Dependent]:
+        """Search public code for repositories that require one of the Python packages; this needs a token."""
+        return search_dependents(self.github_client.requester, self.repo_name, packages, max_pages)
 
     def _request_comments(self, issue_number: int) -> list:
         """Request all comments from the issue life-time."""

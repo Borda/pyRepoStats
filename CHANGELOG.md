@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file.
 ### 🚀 Added
 
 - `repostat dependents` lists the repositories or packages that depend on a project, with their stars and forks, as a table and a CSV. It joins the lists of GitHub and ecosyste.ms. ([#107](https://github.com/Borda/pyRepoStats/pull/107))
+- `repostat dependents --code_search true` also searches the public code on GitHub for repositories that require the Python packages of the project. ([#108](https://github.com/Borda/pyRepoStats/pull/108))
 
 ### ⚠️ Breaking Changes
 
